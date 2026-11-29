@@ -22,6 +22,11 @@ android {
     defaultConfig {
         applicationId = "com.jossephus.chuchu"
         minSdk = 24
+        // Before raising targetSdk: AndroidManifest.xml opts MainActivity out of predictive
+        // back (enableOnBackInvokedCallback=false) so a keyboard's Back still reaches the
+        // terminal as a KeyEvent for "back key sends esc". Android calls that opt-out
+        // temporary; if a newer targetSdk ignores it, the setting stops working and the
+        // Robolectric tests won't notice. Check it on a device.
         targetSdk = 36
 
         val major = (System.getenv("VERSION_MAJOR")?.toIntOrNull() ?: 0)

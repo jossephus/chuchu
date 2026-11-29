@@ -17,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -43,6 +44,8 @@ import com.jossephus.chuchu.ui.theme.GhosttyTheme
 import com.jossephus.chuchu.ui.theme.toRgbIntArray
 import com.jossephus.chuchu.ui.theme.toTerminalPaletteBytes
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 
 @Composable
 internal fun TerminalConnectedContent(
@@ -206,6 +209,14 @@ internal fun TerminalConnectedContent(
         LaunchedEffect(Unit) {
             requestInputFocus()
             vm.onFocusChanged(true)
+        }
+        // The Strip tab manager takes focus while open and nothing hands it back, so
+        // hardware keys (Esc-as-Back included) would skip the terminal after it closes.
+        LaunchedEffect(Unit) {
+            snapshotFlow { ui.showGlobalTabManager }
+                .drop(1)
+                .filter { open -> !open }
+                .collect { requestInputFocus() }
         }
         Column(
             modifier =
