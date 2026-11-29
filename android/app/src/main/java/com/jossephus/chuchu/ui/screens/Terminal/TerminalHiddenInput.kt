@@ -19,6 +19,7 @@ internal fun TerminalHiddenInput(
     inputViewRef: MutableState<TerminalInputView?>,
     inputMethodManager: InputMethodManager?,
     disableAutocorrect: Boolean,
+    backKeySendsEscape: Boolean,
     onText: (String) -> Unit,
     onKey: (key: Int, codepoint: Int, mods: Int, action: Int, charCode: Int) -> Unit,
     onFocusChanged: (Boolean) -> Unit,
@@ -50,6 +51,7 @@ internal fun TerminalHiddenInput(
                 inputViewRef.value = view
             }
             view.disableAutocorrect = disableAutocorrect
+            view.backKeySendsEscape = backKeySendsEscape
         },
     )
 }

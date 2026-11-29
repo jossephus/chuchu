@@ -7,6 +7,7 @@ import android.text.Editable
 import android.text.InputType
 import android.text.Selection
 import android.util.Log
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
@@ -28,6 +29,28 @@ fun terminalImeInputType(disableAutocorrect: Boolean): Int {
         InputType.TYPE_TEXT_FLAG_MULTI_LINE or
         InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
 }
+
+/**
+ * True when a Back key event came from a hardware typing keyboard, the only Back that
+ * "back key sends esc" turns into ESC.
+ *
+ * Some keyboards report their Esc key as Back: HyperOS turns the Xiaomi Focus Touch
+ * Keyboard's KEY_ESC into KEYCODE_BACK but keeps the keyboard as the event's device.
+ * Every other Back must keep navigating:
+ * - the nav bar and back gesture, injected on the virtual keyboard device with
+ *   [KeyEvent.FLAG_VIRTUAL_HARD_KEY]
+ * - accessibility "go back", injected on the virtual keyboard device
+ * - mice, gamepads and phone Back buttons, which are real devices but not
+ *   alphabetic keyboards
+ */
+fun isKeyboardBackKey(keyCode: Int, flags: Int, fromTypingKeyboard: Boolean): Boolean =
+    keyCode == KeyEvent.KEYCODE_BACK &&
+        fromTypingKeyboard &&
+        (flags and KeyEvent.FLAG_VIRTUAL_HARD_KEY) == 0
+
+/** True for a real (non-virtual) alphabetic keyboard. */
+fun isTypingKeyboard(device: InputDevice?): Boolean =
+    device != null && !device.isVirtual && device.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC
 
 class TerminalInputView(context: Context) : EditText(context) {
 
@@ -73,6 +96,19 @@ class TerminalInputView(context: Context) : EditText(context) {
             inputType = terminalImeInputType(value)
             inputMethodManager?.restartInput(this)
         }
+
+    /**
+     * When true, a Back key from a hardware keyboard is sent to the terminal as ESC
+     * instead of navigating. For keyboards (e.g. Xiaomi's) whose Esc key reports Back.
+     */
+    var backKeySendsEscape = false
+
+    /**
+     * Whether a key event came from a hardware typing keyboard. Replaceable only so
+     * tests can stand in for the device: Robolectric can't build an alphabetic
+     * [InputDevice].
+     */
+    internal var isFromTypingKeyboard: (KeyEvent) -> Boolean = { event -> isTypingKeyboard(event.device) }
 
     private fun logInput(message: String) {
         if (!DEBUG_INPUT_LOGS) return
@@ -160,6 +196,8 @@ class TerminalInputView(context: Context) : EditText(context) {
     private fun isSuppressionCleanupWindowActive(): Boolean =
         suppressInput && SystemClock.uptimeMillis() <= suppressionDeadlineUptimeMs
 
+    private fun hasImeComposition(): Boolean = BaseInputConnection.getComposingSpanStart(editableText) >= 0
+
     init {
         setBackgroundColor(android.graphics.Color.TRANSPARENT)
         setTextColor(android.graphics.Color.TRANSPARENT)
@@ -174,6 +212,36 @@ class TerminalInputView(context: Context) : EditText(context) {
     }
 
     override fun onCheckIsTextEditor(): Boolean = true
+
+    // Pre-IME so a visible soft keyboard doesn't take Back as "hide me", and the
+    // Activity never sees it as navigation. Only the focused view gets this, so
+    // Back still closes sheets and dialogs that hold focus.
+    override fun onKeyPreIme(keyCode: Int, event: KeyEvent): Boolean {
+        // Cheap checks first: this runs for every key, the device lookup only for Back.
+        if (keyCode != KeyEvent.KEYCODE_BACK || !backKeySendsEscape) {
+            return super.onKeyPreIme(keyCode, event)
+        }
+        if (!isKeyboardBackKey(keyCode, event.flags, isFromTypingKeyboard(event))) {
+            return super.onKeyPreIme(keyCode, event)
+        }
+        logInput(
+            "onKeyPreIme back->esc action=${event.action} device=${event.deviceId} flags=${event.flags} source=${event.source}",
+        )
+        return when (event.action) {
+            KeyEvent.ACTION_DOWN -> {
+                // A real Esc reaches the IME first, which cancels an unfinished
+                // composition. This one skips the IME, so restart it to drop the
+                // composition; otherwise the IME's next edit re-sends the composed
+                // text after ESC, e.g. as vim normal-mode commands.
+                if (event.repeatCount == 0 && hasImeComposition()) {
+                    activeInputConnection?.invalidateImeMirror(restartIme = true)
+                }
+                onKeyDown(KeyEvent.KEYCODE_ESCAPE, event)
+            }
+            KeyEvent.ACTION_UP -> onKeyUp(KeyEvent.KEYCODE_ESCAPE, event)
+            else -> super.onKeyPreIme(keyCode, event)
+        }
+    }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         logInput(

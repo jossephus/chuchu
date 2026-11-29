@@ -470,6 +470,8 @@
     <string name="settings_hide_screen_contents_hint">blocks screenshots and hides the terminal in the app switcher</string>
     <string name="settings_disable_autocorrect">disable autocorrect</string>
     <string name="settings_disable_autocorrect_hint">for keyboards that ignore the standard hint; may disable glide typing</string>
+    <string name="settings_back_key_sends_escape">back key sends esc</string>
+    <string name="settings_back_key_sends_escape_hint">for keyboards whose esc key acts as back; swipe back still navigates</string>
     <string name="settings_accessory_preview">preview</string>
     <string name="settings_no_accessory_keys_selected">no accessory keys selected.</string>
     <string name="settings_accessory_drag_hint">long-press a key in preview, then drag to place it where you want.</string>

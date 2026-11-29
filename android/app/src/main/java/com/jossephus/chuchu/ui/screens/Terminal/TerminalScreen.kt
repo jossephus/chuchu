@@ -252,6 +252,7 @@ fun TerminalScreen(
     val settingsFontSize by settingsRepo.terminalFontSize.collectAsStateWithLifecycle()
     val keepScreenAwake by settingsRepo.keepScreenAwake.collectAsStateWithLifecycle()
     val disableAutocorrect by settingsRepo.disableAutocorrect.collectAsStateWithLifecycle()
+    val backKeySendsEscape by settingsRepo.backKeySendsEscape.collectAsStateWithLifecycle()
     val keepAwakeView = LocalView.current
     DisposableEffect(hideStatusBar, keepAwakeView) {
         val window = (keepAwakeView.context as? Activity)?.window
@@ -722,6 +723,7 @@ fun TerminalScreen(
                     customKeyGroups = currentTerminalCustomKeyGroups,
                     showCustomActionsFab = showCustomActionsFab,
                     disableAutocorrect = disableAutocorrect,
+                    backKeySendsEscape = backKeySendsEscape,
                     activeHostCount = activeHostCount,
                     currentHostName = currentHostName,
                     activeTabUsesMultiplexer = activeTab?.spec?.usesRuntimeMultiplexer == true,
