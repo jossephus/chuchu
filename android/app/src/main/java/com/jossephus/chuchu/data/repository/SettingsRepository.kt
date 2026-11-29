@@ -73,6 +73,9 @@ class SettingsRepository(context: Context) {
     private val _disableAutocorrect = MutableStateFlow(prefs.getBoolean(KEY_DISABLE_AUTOCORRECT, false))
     val disableAutocorrect: StateFlow<Boolean> = _disableAutocorrect.asStateFlow()
 
+    private val _backKeySendsEscape = MutableStateFlow(prefs.getBoolean(KEY_BACK_KEY_SENDS_ESCAPE, false))
+    val backKeySendsEscape: StateFlow<Boolean> = _backKeySendsEscape.asStateFlow()
+
     private val _terminalTabMode = MutableStateFlow(
         parseTabMode(prefs.getString(KEY_TAB_MODE, TerminalTabMode.Classic.name)),
     )
@@ -191,6 +194,11 @@ class SettingsRepository(context: Context) {
         _disableAutocorrect.value = enabled
     }
 
+    fun setBackKeySendsEscape(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_BACK_KEY_SENDS_ESCAPE, enabled).apply()
+        _backKeySendsEscape.value = enabled
+    }
+
     fun setThemeMode(mode: ThemeMode) {
         prefs.edit().putString(KEY_THEME_MODE, mode.name).apply()
         _themeMode.value = mode
@@ -261,6 +269,7 @@ class SettingsRepository(context: Context) {
         private const val KEY_REMOTE_CLIPBOARD_WRITE_ENABLED = "remote_clipboard_write_enabled"
 
         private const val KEY_DISABLE_AUTOCORRECT = "disable_autocorrect"
+        private const val KEY_BACK_KEY_SENDS_ESCAPE = "terminal_back_key_sends_escape"
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_LIGHT_THEME = "light_theme_name"
         private const val KEY_TERMINAL_FONT_SIZE = "terminal_font_size_sp"

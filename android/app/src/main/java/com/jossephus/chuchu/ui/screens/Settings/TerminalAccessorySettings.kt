@@ -110,6 +110,8 @@ internal fun TerminalSettings(
     onHideScreenContentsChanged: (Boolean) -> Unit = {},
     disableAutocorrect: Boolean = false,
     onDisableAutocorrectChanged: (Boolean) -> Unit = {},
+    backKeySendsEscape: Boolean = false,
+    onBackKeySendsEscapeChanged: (Boolean) -> Unit = {},
     remoteClipboardWriteEnabled: Boolean = false,
     onRemoteClipboardWriteEnabledChanged: (Boolean) -> Unit = {},
 ) {
@@ -684,15 +686,26 @@ internal fun TerminalSettings(
             }
         }
 
-        DisableAutocorrectSetting(
+        TerminalToggleSetting(
+            title = stringResource(R.string.settings_disable_autocorrect),
+            hint = stringResource(R.string.settings_disable_autocorrect_hint),
             checked = disableAutocorrect,
             onCheckedChange = onDisableAutocorrectChanged,
+        )
+
+        TerminalToggleSetting(
+            title = stringResource(R.string.settings_back_key_sends_escape),
+            hint = stringResource(R.string.settings_back_key_sends_escape_hint),
+            checked = backKeySendsEscape,
+            onCheckedChange = onBackKeySendsEscapeChanged,
         )
     }
 }
 
 @Composable
-private fun DisableAutocorrectSetting(
+private fun TerminalToggleSetting(
+    title: String,
+    hint: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
@@ -713,9 +726,9 @@ private fun DisableAutocorrectSetting(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                ChuText(stringResource(R.string.settings_disable_autocorrect), style = typography.label)
+                ChuText(title, style = typography.label)
                 ChuText(
-                    stringResource(R.string.settings_disable_autocorrect_hint),
+                    hint,
                     style = typography.bodySmall,
                     color = colors.textMuted,
                 )

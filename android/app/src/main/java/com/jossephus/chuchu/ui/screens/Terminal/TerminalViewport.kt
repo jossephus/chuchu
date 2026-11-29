@@ -201,6 +201,7 @@ internal fun TerminalViewport(
     inputViewRef: MutableState<TerminalInputView?>,
     inputMethodManager: InputMethodManager?,
     disableAutocorrect: Boolean,
+    backKeySendsEscape: Boolean,
     menuSize: IntSize,
     onMenuSizeChange: (IntSize) -> Unit,
     hasClipboardText: Boolean,
@@ -275,6 +276,7 @@ internal fun TerminalViewport(
             inputViewRef = inputViewRef,
             inputMethodManager = inputMethodManager,
             disableAutocorrect = disableAutocorrect,
+            backKeySendsEscape = backKeySendsEscape,
             onText = { text ->
                 if (!chuchuKeys.handleText(text)) {
                     vm.dispatchTextWithModifierState(text, modifierState)

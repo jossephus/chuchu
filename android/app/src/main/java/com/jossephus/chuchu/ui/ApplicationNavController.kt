@@ -177,6 +177,7 @@ fun ApplicationNavController() {
             val hideStatusBar by settingsRepo.hideStatusBar.collectAsStateWithLifecycle()
             val hideScreenContents by settingsRepo.hideScreenContents.collectAsStateWithLifecycle()
             val disableAutocorrect by settingsRepo.disableAutocorrect.collectAsStateWithLifecycle()
+            val backKeySendsEscape by settingsRepo.backKeySendsEscape.collectAsStateWithLifecycle()
             val remoteClipboardWriteEnabled by
                 settingsRepo.remoteClipboardWriteEnabled.collectAsStateWithLifecycle()
             val themeMode by settingsRepo.themeMode.collectAsStateWithLifecycle()
@@ -192,6 +193,7 @@ fun ApplicationNavController() {
                 hideStatusBar = hideStatusBar,
                 hideScreenContents = hideScreenContents,
                 disableAutocorrect = disableAutocorrect,
+                backKeySendsEscape = backKeySendsEscape,
                 remoteClipboardWriteEnabled = remoteClipboardWriteEnabled,
                 currentAccessoryLayoutIds = accessoryLayoutIds,
                 accessoryBarSingleRow = accessoryBarSingleRow,
@@ -218,6 +220,7 @@ fun ApplicationNavController() {
                 onHideStatusBarChanged = settingsRepo::setHideStatusBar,
                 onHideScreenContentsChanged = settingsRepo::setHideScreenContents,
                 onDisableAutocorrectChanged = settingsRepo::setDisableAutocorrect,
+                onBackKeySendsEscapeChanged = settingsRepo::setBackKeySendsEscape,
                 onRemoteClipboardWriteEnabledChanged = settingsRepo::setRemoteClipboardWriteEnabled,
                 onAccessoryLayoutChanged = settingsRepo::setAccessoryLayoutIds,
                 onAccessoryBarSingleRowChanged = settingsRepo::setAccessoryBarSingleRow,

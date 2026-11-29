@@ -55,6 +55,7 @@ class SettingsRepositoryTest {
         assertEquals(false, repo.appLockEnabled.first())
         assertEquals(true, repo.localShellEnabled.first())
         assertEquals(true, repo.showCustomActionsFab.first())
+        assertEquals(false, repo.backKeySendsEscape.first())
     }
 
     @Test
@@ -68,6 +69,7 @@ class SettingsRepositoryTest {
         repo.setSessionPickerStyle(SessionPickerStyle.Browser)
         repo.setAppLockEnabled(true)
         repo.setLocalShellEnabled(false)
+        repo.setBackKeySendsEscape(true)
 
         // Simulate a process restart: a brand-new instance over the same pref files.
         val reloaded = newRepository()
@@ -78,6 +80,7 @@ class SettingsRepositoryTest {
         assertEquals(SessionPickerStyle.Browser, reloaded.sessionPickerStyle.first())
         assertEquals(true, reloaded.appLockEnabled.first())
         assertEquals(false, reloaded.localShellEnabled.first())
+        assertEquals(true, reloaded.backKeySendsEscape.first())
     }
 
     @Test
