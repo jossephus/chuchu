@@ -9,6 +9,7 @@ comptime {
     _ = @import("chuchu_mosh.zig");
     _ = @import("chuchu_local_shell.zig");
     _ = @import("chuchu_backup.zig");
+    _ = @import("chuchu_terminfo.zig");
 }
 
 const c_allocator = std.heap.c_allocator;

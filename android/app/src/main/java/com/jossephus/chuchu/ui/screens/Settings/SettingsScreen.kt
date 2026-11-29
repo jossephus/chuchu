@@ -55,6 +55,7 @@ fun SettingsScreen(
     currentFont: String,
     appLockEnabled: Boolean,
     requireAuthOnConnect: Boolean,
+    installTerminfoOnServers: Boolean,
     localShellEnabled: Boolean,
     keepScreenAwake: Boolean,
     hideStatusBar: Boolean,
@@ -81,6 +82,7 @@ fun SettingsScreen(
     onFontSelected: (String) -> Unit,
     onAppLockEnabledChanged: (Boolean) -> Unit,
     onRequireAuthOnConnectChanged: (Boolean) -> Unit,
+    onInstallTerminfoOnServersChanged: (Boolean) -> Unit,
     onLocalShellEnabledChanged: (Boolean) -> Unit,
     onKeepScreenAwakeChanged: (Boolean) -> Unit,
     onHideStatusBarChanged: (Boolean) -> Unit,
@@ -200,6 +202,8 @@ fun SettingsScreen(
                                 onAppLockEnabledChanged = onAppLockEnabledChanged,
                                 onRequireAuthOnConnectChanged = onRequireAuthOnConnectChanged,
                                 onOpenBackup = { showBackupSheet = true },
+                                installTerminfoOnServers = installTerminfoOnServers,
+                                onInstallTerminfoOnServersChanged = onInstallTerminfoOnServersChanged,
                             )
                         SettingsCategory.Terminal ->
                             TerminalSettings(
@@ -292,6 +296,8 @@ private fun GeneralSettings(
     onAppLockEnabledChanged: (Boolean) -> Unit,
     onRequireAuthOnConnectChanged: (Boolean) -> Unit,
     onOpenBackup: () -> Unit = {},
+    installTerminfoOnServers: Boolean = true,
+    onInstallTerminfoOnServersChanged: (Boolean) -> Unit = {},
 ) {
     val typography = ChuTypography.current
     val colors = ChuColors.current
@@ -362,6 +368,32 @@ private fun GeneralSettings(
     Spacer(modifier = Modifier.height(4.dp))
     ChuText(
         stringResource(R.string.settings_backup_hint),
+        style = typography.bodySmall,
+        color = colors.textMuted,
+    )
+    Spacer(modifier = Modifier.height(16.dp))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        ChuText("── ", style = typography.labelSmall, color = colors.textMuted)
+        ChuText(
+            stringResource(R.string.settings_servers_header),
+            style = typography.labelSmall,
+            color = colors.textMuted,
+        )
+        ChuText(" ", style = typography.labelSmall, color = colors.textMuted)
+        Box(modifier = Modifier.height(1.dp).background(colors.textMuted).fillMaxWidth())
+    }
+    Spacer(modifier = Modifier.height(12.dp))
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ChuText(stringResource(R.string.settings_install_terminfo), style = typography.label)
+        ChuSwitch(checked = installTerminfoOnServers, onCheckedChange = onInstallTerminfoOnServersChanged)
+    }
+    Spacer(modifier = Modifier.height(4.dp))
+    ChuText(
+        stringResource(R.string.settings_install_terminfo_hint),
         style = typography.bodySmall,
         color = colors.textMuted,
     )

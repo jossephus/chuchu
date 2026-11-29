@@ -267,9 +267,15 @@ class NativeSshService(
         }
     }
 
-    fun openShell(cols: Int, rows: Int, widthPx: Int, heightPx: Int) {
+    fun openShell(
+        cols: Int,
+        rows: Int,
+        widthPx: Int,
+        heightPx: Int,
+        term: String = RemoteTerminfo.GHOSTTY_TERM,
+    ) {
         check(handle != 0L) { "Not connected" }
-        if (!bridge.nativeOpenShell(handle, cols, rows, widthPx, heightPx, "xterm-ghostty")) {
+        if (!bridge.nativeOpenShell(handle, cols, rows, widthPx, heightPx, term)) {
             throw IllegalStateException(
                 bridge.nativeGetLastError(handle) ?: "Native SSH shell open failed"
             )
@@ -281,14 +287,23 @@ class NativeSshService(
         return bridge.nativeGetServerBanner(handle)
     }
 
+    fun ghosttyTerminfoSource(): String = bridge.nativeGhosttyTerminfo()
+
     fun openExec(command: String): Boolean {
         check(handle != 0L) { "Not connected" }
         return bridge.nativeOpenExec(handle, command)
     }
 
-    fun openExecPty(command: String, cols: Int, rows: Int, widthPx: Int, heightPx: Int) {
+    fun openExecPty(
+        command: String,
+        cols: Int,
+        rows: Int,
+        widthPx: Int,
+        heightPx: Int,
+        term: String = RemoteTerminfo.GHOSTTY_TERM,
+    ) {
         check(handle != 0L) { "Not connected" }
-        if (!bridge.nativeOpenExecPty(handle, command, cols, rows, widthPx, heightPx, "xterm-ghostty")) {
+        if (!bridge.nativeOpenExecPty(handle, command, cols, rows, widthPx, heightPx, term)) {
             throw IllegalStateException(
                 bridge.nativeGetLastError(handle) ?: "Native SSH exec PTY open failed"
             )

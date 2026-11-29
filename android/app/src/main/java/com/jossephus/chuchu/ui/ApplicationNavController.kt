@@ -173,6 +173,8 @@ fun ApplicationNavController() {
             val tabMode by settingsRepo.terminalTabMode.collectAsStateWithLifecycle()
             val sessionPickerStyle by settingsRepo.sessionPickerStyle.collectAsStateWithLifecycle()
             val localShellEnabled by settingsRepo.localShellEnabled.collectAsStateWithLifecycle()
+            val installTerminfoOnServers by
+                settingsRepo.installTerminfoOnServers.collectAsStateWithLifecycle()
             val keepScreenAwake by settingsRepo.keepScreenAwake.collectAsStateWithLifecycle()
             val hideStatusBar by settingsRepo.hideStatusBar.collectAsStateWithLifecycle()
             val hideScreenContents by settingsRepo.hideScreenContents.collectAsStateWithLifecycle()
@@ -187,6 +189,7 @@ fun ApplicationNavController() {
                 currentFont = fontName,
                 appLockEnabled = appLockEnabled,
                 requireAuthOnConnect = requireAuthOnConnect,
+                installTerminfoOnServers = installTerminfoOnServers,
                 localShellEnabled = localShellEnabled,
                 keepScreenAwake = keepScreenAwake,
                 hideStatusBar = hideStatusBar,
@@ -213,6 +216,7 @@ fun ApplicationNavController() {
                 onFontSelected = settingsRepo::setFont,
                 onAppLockEnabledChanged = settingsRepo::setAppLockEnabled,
                 onRequireAuthOnConnectChanged = settingsRepo::setRequireAuthOnConnect,
+                onInstallTerminfoOnServersChanged = settingsRepo::setInstallTerminfoOnServers,
                 onLocalShellEnabledChanged = settingsRepo::setLocalShellEnabled,
                 onKeepScreenAwakeChanged = settingsRepo::setKeepScreenAwake,
                 onHideStatusBarChanged = settingsRepo::setHideStatusBar,

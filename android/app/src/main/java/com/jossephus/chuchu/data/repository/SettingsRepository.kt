@@ -58,6 +58,10 @@ class SettingsRepository(context: Context) {
     private val _localShellEnabled = MutableStateFlow(prefs.getBoolean(KEY_LOCAL_SHELL_ENABLED, true))
     val localShellEnabled: StateFlow<Boolean> = _localShellEnabled.asStateFlow()
 
+    private val _installTerminfoOnServers =
+        MutableStateFlow(prefs.getBoolean(KEY_INSTALL_TERMINFO_ON_SERVERS, true))
+    val installTerminfoOnServers: StateFlow<Boolean> = _installTerminfoOnServers.asStateFlow()
+
     private val _keepScreenAwake = MutableStateFlow(prefs.getBoolean(KEY_KEEP_SCREEN_AWAKE, false))
     val keepScreenAwake: StateFlow<Boolean> = _keepScreenAwake.asStateFlow()
 
@@ -161,6 +165,11 @@ class SettingsRepository(context: Context) {
         _requireAuthOnConnect.value = enabled
     }
 
+    fun setInstallTerminfoOnServers(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_INSTALL_TERMINFO_ON_SERVERS, enabled).apply()
+        _installTerminfoOnServers.value = enabled
+    }
+
     fun setLocalShellEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_LOCAL_SHELL_ENABLED, enabled).apply()
         _localShellEnabled.value = enabled
@@ -255,6 +264,7 @@ class SettingsRepository(context: Context) {
         private const val KEY_APP_LOCK_ENABLED = "app_lock_enabled"
         private const val KEY_REQUIRE_AUTH_ON_CONNECT = "require_auth_on_connect"
         private const val KEY_LOCAL_SHELL_ENABLED = "local_shell_enabled"
+        private const val KEY_INSTALL_TERMINFO_ON_SERVERS = "install_terminfo_on_servers"
         private const val KEY_KEEP_SCREEN_AWAKE = "keep_screen_awake"
         private const val KEY_HIDE_STATUS_BAR = "terminal_hide_status_bar"
         private const val KEY_HIDE_SCREEN_CONTENTS = "hide_screen_contents"

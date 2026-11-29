@@ -28,9 +28,11 @@ import com.jossephus.chuchu.service.multiplexer.MultiplexerSessionAllocator
 import com.jossephus.chuchu.service.ssh.HostKeyCheck
 import com.jossephus.chuchu.service.ssh.HostKeyStore
 import com.jossephus.chuchu.service.ssh.NativeSshService
+import com.jossephus.chuchu.service.ssh.RemoteTerminfo
 import com.jossephus.chuchu.service.ssh.SshJumpHost
 import com.jossephus.chuchu.service.ssh.SshServerBanner
 import com.jossephus.chuchu.service.ssh.TailscaleStatusChecker
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -88,6 +90,8 @@ class TerminalSessionEngine(
     private val tailscaleStatusChecker: TailscaleStatusChecker,
     private val multiplexers: Registry<MultiplexerProvider>,
     private val transports: Registry<TransportProvider>,
+    /** Reads the "install terminfo on servers" setting at connect time. */
+    private val ensureRemoteTerminfo: () -> Boolean,
     private val onHostKeyVerificationRequired: ((HostKeyPrompt, ByteArray) -> Unit)? = null,
 ) {
     private data class ConnectionParams(
@@ -1054,14 +1058,57 @@ class TerminalSessionEngine(
             jumpHost = params.jumpHost,
         )
         val startupCommand = multiplexerStartupCommand(params)?.trim().orEmpty()
+        // Windows has no terminfo; ConPTY doesn't read TERM.
+        val windows = SshServerBanner.isWindowsOpenSsh(nativeSsh.serverBanner())
+        val term = if (windows) RemoteTerminfo.GHOSTTY_TERM else remoteTerm(params, username)
         if (startupCommand.isEmpty()) {
-            nativeSsh.openShell(cols, rows, ptyWidthPx(), ptyHeightPx())
-        } else if (SshServerBanner.isWindowsOpenSsh(nativeSsh.serverBanner())) {
-            nativeSsh.openShell(cols, rows, ptyWidthPx(), ptyHeightPx())
+            nativeSsh.openShell(cols, rows, ptyWidthPx(), ptyHeightPx(), term)
+        } else if (windows) {
+            nativeSsh.openShell(cols, rows, ptyWidthPx(), ptyHeightPx(), term)
             nativeSsh.write("$startupCommand\r".toByteArray(Charsets.UTF_8))
         } else {
-            nativeSsh.openExecPty(startupCommand, cols, rows, ptyWidthPx(), ptyHeightPx())
+            nativeSsh.openExecPty(startupCommand, cols, rows, ptyWidthPx(), ptyHeightPx(), term)
         }
+    }
+
+    /**
+     * Picks TERM for the shell, first making sure the server has the xterm-ghostty
+     * terminfo entry (see [RemoteTerminfo]). Runs on the just-authenticated session;
+     * the shell channel opened next replaces the exec channel. The answer is cached
+     * per user and host for the app's lifetime, so reconnects skip the round trip.
+     * That includes "unknown": a server that never answers (e.g. a forced command)
+     * would otherwise add the timeout to every reconnect.
+     */
+    private fun remoteTerm(params: ConnectionParams, username: String): String {
+        // Off keeps the old behavior: nothing runs on the server.
+        if (!ensureRemoteTerminfo()) return RemoteTerminfo.GHOSTTY_TERM
+        val hostKey = "$username@${params.host}:${params.port}"
+        remoteTerms[hostKey]?.let { return it }
+        val status =
+            runCatching { checkRemoteTerminfo() }
+                .onFailure { Log.w("TerminalSession", "terminfo check failed on ${params.host}", it) }
+                .getOrNull()
+        val term = RemoteTerminfo.termFor(status)
+        Log.i("TerminalSession", "terminfo on ${params.host}: ${status ?: "unknown"}, TERM=$term")
+        remoteTerms[hostKey] = term
+        return term
+    }
+
+    // Check first, and send the source only when it's missing: a command that has
+    // already exited can't take stdin, and most servers need just the check.
+    private fun checkRemoteTerminfo(): RemoteTerminfo.Status? {
+        val status = runTerminfoCommand(install = false)
+        if (status != RemoteTerminfo.Status.Missing) return status
+        return runTerminfoCommand(install = true)
+    }
+
+    private fun runTerminfoCommand(install: Boolean): RemoteTerminfo.Status? {
+        if (!nativeSsh.openExec(RemoteTerminfo.command(install))) return null
+        if (install) {
+            nativeSsh.write(RemoteTerminfo.stdinPayload(nativeSsh.ghosttyTerminfoSource()))
+        }
+        val output = readExecOutput(nativeSsh, REMOTE_TERMINFO_TIMEOUT_MS).stdout
+        return RemoteTerminfo.parseStatus(output)
     }
 
     private suspend fun establishMoshConnection(params: ConnectionParams, username: String) {
@@ -1437,6 +1484,11 @@ class TerminalSessionEngine(
     }
 
     private companion object {
+        // TERM chosen per user@host:port; see remoteTerm.
+        private val remoteTerms = ConcurrentHashMap<String, String>()
+        // Per exec. A healthy server answers in well under a second; this only caps
+        // the wait on one that never does, e.g. a forced command waiting for input.
+        private const val REMOTE_TERMINFO_TIMEOUT_MS = 5_000L
         // Longer than the gap between keyboard animation frames, short enough that the
         // remote program reflows promptly once the keyboard has settled.
         private const val REMOTE_RESIZE_SETTLE_MS = 150L

@@ -59,6 +59,9 @@ class NativeSshBridge {
 
     external fun nativeGetServerBanner(handle: Long): String?
 
+    /** Ghostty's xterm-ghostty terminfo source, embedded at build time. */
+    external fun nativeGhosttyTerminfo(): String
+
     external fun nativeAuthenticateNone(handle: Long): Boolean
 
     external fun nativeAuthenticatePassword(handle: Long, password: String): Boolean

@@ -392,6 +392,9 @@
     <string name="settings_lock_app_on_open">打开时锁定应用</string>
     <string name="settings_verify_before_connect">连接主机前验证身份</string>
     <string name="settings_verify_before_connect_hint">使用生物识别或设备 PIN／图案。</string>
+    <string name="settings_servers_header">服务器</string>
+    <string name="settings_install_terminfo">在服务器上安装 terminfo</string>
+    <string name="settings_install_terminfo_hint">若服务器缺少 xterm-ghostty 的终端描述（退格出现多余空格、tmux 无法启动），将其添加到 ~/.terminfo；失败时改用 xterm-256color。关闭：不在服务器上运行任何命令。</string>
     <string name="settings_backup_title">SSH 主机与密钥备份</string>
     <string name="settings_backup_hint">加密导出／导入。</string>
     <string name="settings_theme_header">主题</string>
