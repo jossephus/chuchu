@@ -95,6 +95,29 @@ fn translateBridgeHeaders(
     return translator.mod;
 }
 
+/// Encodes ghostty's xterm-ghostty terminfo source at build time, the way ghostty's
+/// own build does, and wraps it in a Zig file exposing it as `source`. The app
+/// installs it on SSH servers that lack the entry (see chuchu_terminfo.zig).
+/// ghostty-vt already compiles the terminfo module internally without exporting
+/// it, so it can't be imported a second time into the library itself.
+fn ghosttyTerminfoSource(b: *std.Build, ghostty_dep: *std.Build.Dependency) std.Build.LazyPath {
+    const gen = b.addExecutable(.{
+        .name = "ghostty-terminfo-gen",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/terminfo_gen.zig"),
+            .target = b.graph.host,
+        }),
+    });
+    gen.root_module.addImport("terminfo", b.createModule(.{
+        .root_source_file = ghostty_dep.path("src/terminfo/main.zig"),
+        .target = b.graph.host,
+    }));
+    const run = b.addRunArtifact(gen);
+    const wf = b.addWriteFiles();
+    _ = wf.addCopyFile(run.captureStdOut(.{}), "ghostty.terminfo");
+    return wf.add("ghostty_terminfo.zig", "pub const source = @embedFile(\"ghostty.terminfo\");\n");
+}
+
 fn buildNativeLibrary(
     b: *std.Build,
     target: std.Build.ResolvedTarget,
@@ -169,6 +192,9 @@ fn buildNativeLibrary(
     root_module.addIncludePath(libssh2_upstream.path("include"));
     root_module.addImport("c", translateBridgeHeaders(b, target, optimize, libc_config, libssh2_upstream.path("include")));
     root_module.addImport("ghostty-vt", ghostty_dep.module("ghostty-vt"));
+    root_module.addAnonymousImport("ghostty-terminfo", .{
+        .root_source_file = ghosttyTerminfoSource(b, ghostty_dep),
+    });
     root_module.addImport("zigimg", zigimg_dep.module("zigimg"));
 
     root_module.addImport("mosh", mosh_dep.module("mosh"));

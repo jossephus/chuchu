@@ -53,6 +53,7 @@ class SettingsRepositoryTest {
         assertEquals(TerminalTabMode.Classic, repo.terminalTabMode.first())
         assertEquals(SessionPickerStyle.Panel, repo.sessionPickerStyle.first())
         assertEquals(false, repo.appLockEnabled.first())
+        assertEquals(true, repo.installTerminfoOnServers.first())
         assertEquals(true, repo.localShellEnabled.first())
         assertEquals(true, repo.showCustomActionsFab.first())
     }
@@ -67,6 +68,7 @@ class SettingsRepositoryTest {
         repo.setTerminalTabMode(TerminalTabMode.Strip)
         repo.setSessionPickerStyle(SessionPickerStyle.Browser)
         repo.setAppLockEnabled(true)
+        repo.setInstallTerminfoOnServers(false)
         repo.setLocalShellEnabled(false)
 
         // Simulate a process restart: a brand-new instance over the same pref files.
@@ -77,6 +79,7 @@ class SettingsRepositoryTest {
         assertEquals(TerminalTabMode.Strip, reloaded.terminalTabMode.first())
         assertEquals(SessionPickerStyle.Browser, reloaded.sessionPickerStyle.first())
         assertEquals(true, reloaded.appLockEnabled.first())
+        assertEquals(false, reloaded.installTerminfoOnServers.first())
         assertEquals(false, reloaded.localShellEnabled.first())
     }
 
