@@ -1,0 +1,164 @@
+package com.jossephus.chuchu.ui.screens.Settings
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.jossephus.chuchu.R
+import com.jossephus.chuchu.service.tailnet.TailnetManager
+import com.jossephus.chuchu.service.tailnet.TailnetPhase
+import com.jossephus.chuchu.service.tailnet.TailnetState
+import com.jossephus.chuchu.ui.components.ChuButton
+import com.jossephus.chuchu.ui.components.ChuButtonVariant
+import com.jossephus.chuchu.ui.components.ChuText
+import com.jossephus.chuchu.ui.theme.ChuColors
+import com.jossephus.chuchu.ui.theme.ChuTypography
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+
+@Composable
+fun TailnetSettingsSection() {
+    val context = LocalContext.current
+    val manager = remember { TailnetManager.getInstance(context) }
+    val state by manager.state.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    var openedUrl by remember { mutableStateOf<String?>(null) }
+    val typography = ChuTypography.current
+    val colors = ChuColors.current
+
+    LaunchedEffect(state.authUrl) {
+        val url = state.authUrl
+        if (url != null && url != openedUrl) {
+            openedUrl = url
+            openUrl(context, url)
+        }
+    }
+
+    TailnetHeader()
+    Spacer(modifier = Modifier.height(12.dp))
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            ChuText(stringResource(R.string.settings_tailnet_title), style = typography.label)
+            ChuText(statusText(state), style = typography.bodySmall, color = statusColor(state))
+        }
+        TailnetActions(
+            state = state,
+            onStart = { scope.launch(Dispatchers.IO) { manager.start() } },
+            onOpenLogin = { state.authUrl?.let { openUrl(context, it) } },
+            onStop = { scope.launch(Dispatchers.IO) { manager.stop() } },
+            onSignOut = { scope.launch(Dispatchers.IO) { manager.signOut() } },
+        )
+    }
+    Spacer(modifier = Modifier.height(4.dp))
+    ChuText(
+        stringResource(R.string.settings_tailnet_hint, state.hostname),
+        style = typography.bodySmall,
+        color = colors.textMuted,
+    )
+}
+
+@Composable
+private fun TailnetHeader() {
+    val typography = ChuTypography.current
+    val colors = ChuColors.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        ChuText("── ", style = typography.labelSmall, color = colors.textMuted)
+        ChuText(
+            stringResource(R.string.settings_tailnet_header),
+            style = typography.labelSmall,
+            color = colors.textMuted,
+        )
+        ChuText(" ", style = typography.labelSmall, color = colors.textMuted)
+        Box(modifier = Modifier.height(1.dp).background(colors.textMuted).fillMaxWidth())
+    }
+}
+
+@Composable
+private fun TailnetActions(
+    state: TailnetState,
+    onStart: () -> Unit,
+    onOpenLogin: () -> Unit,
+    onStop: () -> Unit,
+    onSignOut: () -> Unit,
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        when (state.phase) {
+            TailnetPhase.Stopped, TailnetPhase.Failed ->
+                TailnetButton(
+                    if (state.signedIn) R.string.settings_tailnet_connect else R.string.settings_tailnet_sign_in,
+                    onStart,
+                )
+            TailnetPhase.Starting -> TailnetButton(R.string.action_cancel, onStop)
+            TailnetPhase.NeedsLogin -> TailnetButton(R.string.settings_tailnet_open_login, onOpenLogin)
+            TailnetPhase.Running -> TailnetButton(R.string.settings_tailnet_disconnect, onStop)
+        }
+        if (state.signedIn) TailnetButton(R.string.settings_tailnet_sign_out, onSignOut)
+    }
+}
+
+@Composable
+private fun TailnetButton(label: Int, onClick: () -> Unit) {
+    ChuButton(
+        onClick = onClick,
+        variant = ChuButtonVariant.Outlined,
+        bracketed = true,
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+    ) {
+        ChuText(stringResource(label), style = ChuTypography.current.label)
+    }
+}
+
+@Composable
+private fun statusText(state: TailnetState): String =
+    when (state.phase) {
+        TailnetPhase.Stopped ->
+            stringResource(
+                if (state.signedIn) R.string.settings_tailnet_status_off else R.string.settings_tailnet_status_signed_out,
+            )
+        TailnetPhase.Starting -> stringResource(R.string.settings_tailnet_status_starting)
+        TailnetPhase.NeedsLogin -> stringResource(R.string.settings_tailnet_status_needs_login)
+        TailnetPhase.Running ->
+            stringResource(R.string.settings_tailnet_status_connected, state.address ?: "")
+        TailnetPhase.Failed -> state.error ?: stringResource(R.string.settings_tailnet_status_failed)
+    }
+
+@Composable
+private fun statusColor(state: TailnetState) =
+    when (state.phase) {
+        TailnetPhase.Running -> ChuColors.current.accent
+        TailnetPhase.Failed -> ChuColors.current.error
+        else -> ChuColors.current.textMuted
+    }
+
+private fun openUrl(context: Context, url: String) {
+    runCatching {
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }
+}

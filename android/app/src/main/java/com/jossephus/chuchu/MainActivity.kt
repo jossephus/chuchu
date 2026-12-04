@@ -13,10 +13,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.jossephus.chuchu.data.repository.SettingsRepository
+import com.jossephus.chuchu.service.tailnet.TailnetManager
 import com.jossephus.chuchu.service.terminal.ProgramStatusNotifier
 import com.jossephus.chuchu.service.terminal.TerminalSessionRepository
 import com.jossephus.chuchu.ui.ApplicationNavController
@@ -29,6 +30,7 @@ import kotlinx.coroutines.launch
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        TailnetManager.getInstance(applicationContext)
         val settings = SettingsRepository.getInstance(this)
         lifecycleScope.launch {
             settings.hideScreenContents.collect { hideScreenContents ->

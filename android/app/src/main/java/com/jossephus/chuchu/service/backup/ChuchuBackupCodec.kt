@@ -11,7 +11,7 @@ import com.jossephus.chuchu.model.Transport
 
 object ChuchuBackupCodec {
     const val FORMAT_VERSION: Int = 1
-    const val PAYLOAD_VERSION: Int = 4
+    const val PAYLOAD_VERSION: Int = 5
     const val KDF_ID_PBKDF2_HMAC_SHA1: Int = 1
     const val CIPHER_ID_AES_256_GCM: Int = 1
     const val KDF_ITERATIONS: Int = 210_000
@@ -104,6 +104,7 @@ object ChuchuBackupCodec {
             writeNullableStringField(host.multiplexer?.id, "multiplexer")
             writer.writeNullableLong(host.jumpHostId)
             writeNullableStringField(host.transportId, "transport id")
+            writer.writeBoolean(host.viaTailnet)
         }
 
         val encoded = writer.toByteArray()
@@ -177,6 +178,7 @@ object ChuchuBackupCodec {
                 }
                 val jumpHostId = if (version >= 3) reader.readNullableLong() else null
                 val transportId = if (version >= 4) readNullableStringField("transport id") else null
+                val viaTailnet = if (version >= 5) reader.readBoolean() else false
                 if (transport != Transport.LocalShell) {
                 add(
                     BackupHostProfile(
@@ -195,6 +197,7 @@ object ChuchuBackupCodec {
                         multiplexer = multiplexer,
                         jumpHostId = jumpHostId,
                         transportId = transportId,
+                        viaTailnet = viaTailnet,
                         ),
                 )
             }

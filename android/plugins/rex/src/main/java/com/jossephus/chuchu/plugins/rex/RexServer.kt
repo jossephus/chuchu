@@ -1,6 +1,8 @@
 package com.jossephus.chuchu.plugins.rex
 
 import android.util.Log
+import com.jossephus.chuchu.plugin.api.HostNetwork
+import java.net.InetAddress
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -12,6 +14,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
+import okhttp3.Dns
 import okhttp3.OkHttpClient
 import org.json.JSONArray
 import org.json.JSONObject
@@ -192,8 +195,17 @@ internal class RexServer private constructor(val endpoint: RexEndpoint) {
         private val entries = mutableMapOf<String, Entry>()
         private val poolScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+        @Volatile internal var network: HostNetwork = HostNetwork.System
+
         internal val http: OkHttpClient by lazy {
+            val network = network
             OkHttpClient.Builder()
+                .dns(
+                    object : Dns {
+                        override fun lookup(hostname: String): List<InetAddress> = network.lookup(hostname)
+                    },
+                )
+                .socketFactory(network.socketFactory)
                 .connectTimeout(10, TimeUnit.SECONDS)
                 .readTimeout(0, TimeUnit.MILLISECONDS)
                 .pingInterval(30, TimeUnit.SECONDS)

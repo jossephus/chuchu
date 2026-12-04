@@ -28,6 +28,7 @@ import com.jossephus.chuchu.service.multiplexer.MultiplexerSessionAllocator
 import com.jossephus.chuchu.service.ssh.HostKeyCheck
 import com.jossephus.chuchu.service.ssh.HostKeyStore
 import com.jossephus.chuchu.service.ssh.NativeSshService
+import com.jossephus.chuchu.service.ssh.SocketOpener
 import com.jossephus.chuchu.service.ssh.SshJumpHost
 import com.jossephus.chuchu.service.ssh.SshServerBanner
 import com.jossephus.chuchu.service.ssh.TailscaleStatusChecker
@@ -88,6 +89,7 @@ class TerminalSessionEngine(
     private val tailscaleStatusChecker: TailscaleStatusChecker,
     private val multiplexers: Registry<MultiplexerProvider>,
     private val transports: Registry<TransportProvider>,
+    private val tailnetSockets: SocketOpener? = null,
     private val onHostKeyVerificationRequired: ((HostKeyPrompt, ByteArray) -> Unit)? = null,
 ) {
     private data class ConnectionParams(
@@ -105,6 +107,7 @@ class TerminalSessionEngine(
         val multiplexerSessionName: String? = null,
         val multiplexerCreateIfMissing: Boolean = true,
         val jumpHost: SshJumpHost? = null,
+        val viaTailnet: Boolean = false,
         val transportId: String? = null,
         val transportTarget: String? = null,
     )
@@ -118,7 +121,7 @@ class TerminalSessionEngine(
 
     private val bridge = GhosttyBridge()
     private val moshContact = MoshContactTracker()
-    private val nativeSsh = NativeSshService(hostKeyPolicy = ::verifyHostKey)
+    private val nativeSsh = NativeSshService(hostKeyPolicy = ::verifyHostKey, tailnetSockets = tailnetSockets)
     private val moshService = NativeMoshService()
     private var pluginConnection: TransportConnection? = null
     private var pluginProvider: TransportProvider? = null
@@ -192,6 +195,7 @@ class TerminalSessionEngine(
         multiplexerSessionName: String? = null,
         multiplexerCreateIfMissing: Boolean = true,
         jumpHost: SshJumpHost? = null,
+        viaTailnet: Boolean = false,
         transportId: String? = null,
         transportTarget: String? = null,
     ) {
@@ -212,6 +216,7 @@ class TerminalSessionEngine(
                 multiplexerSessionName = multiplexerSessionName,
                 multiplexerCreateIfMissing = multiplexerCreateIfMissing,
                 jumpHost = jumpHost,
+                viaTailnet = viaTailnet,
                 transportId = transportId,
                 transportTarget = transportTarget,
             )
@@ -259,12 +264,12 @@ class TerminalSessionEngine(
                     )
                 return@launch
             }
-            if (transport == Transport.Mosh && jumpHost != null) {
+            if (transport == Transport.Mosh && viaTailnet) {
                 _state.value =
                     SessionState(
                         status = SessionStatus.Error,
                         sessionKey = sessionKey,
-                        error = "Mosh cannot connect through a jump host. Use SSH for this server.",
+                        error = "Mosh cannot connect through the built-in tailnet. Use SSH for this server.",
                     )
                 return@launch
             }
@@ -1052,6 +1057,7 @@ class TerminalSessionEngine(
             privateKeyPem = params.privateKeyPem,
             keyPassphrase = params.keyPassphrase,
             jumpHost = params.jumpHost,
+            viaTailnet = params.viaTailnet,
         )
         val startupCommand = multiplexerStartupCommand(params)?.trim().orEmpty()
         if (startupCommand.isEmpty()) {
@@ -1200,6 +1206,7 @@ class TerminalSessionEngine(
         multiplexerSessionName = multiplexerSessionName,
         multiplexerCreateIfMissing = multiplexerCreateIfMissing,
         jumpHost = jumpHost,
+        viaTailnet = viaTailnet,
         transportId = transportId,
         transportTarget = transportTarget?.value,
     )
@@ -1209,7 +1216,7 @@ class TerminalSessionEngine(
         command: String,
         timeoutMs: Long = 20_000,
     ): MultiplexerCommandResult {
-        val ssh = NativeSshService(hostKeyPolicy = ::verifyHostKey)
+        val ssh = NativeSshService(hostKeyPolicy = ::verifyHostKey, tailnetSockets = tailnetSockets)
         ssh.use { service ->
             service.connect(
                 host = params.host,
@@ -1221,6 +1228,7 @@ class TerminalSessionEngine(
                 privateKeyPem = params.privateKeyPem,
                 keyPassphrase = params.keyPassphrase,
                 jumpHost = params.jumpHost,
+                viaTailnet = params.viaTailnet,
             )
             if (!service.openExec(withExitEnvelope(command))) {
                 return MultiplexerCommandResult(1, "", "Remote server did not open an exec channel")

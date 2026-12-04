@@ -16,6 +16,9 @@ import com.jossephus.chuchu.plugin.api.ProgramStatus
 import com.jossephus.chuchu.plugin.api.RemoteMultiplexerSession
 import com.jossephus.chuchu.service.ssh.HostKeyStore
 import com.jossephus.chuchu.service.ssh.TailscaleStatusChecker
+import com.jossephus.chuchu.service.ssh.NativeSshService
+import com.jossephus.chuchu.service.ssh.SocketOpener
+import com.jossephus.chuchu.service.tailnet.TailnetManager
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 
@@ -68,11 +71,13 @@ class TerminalSessionRepository private constructor(application: Application) {
     private val settingsRepository = SettingsRepository.getInstance(appContext)
     private val plugins = PluginManager.instance
     private val hostRepository = HostRepository(AppDatabase.getInstance(appContext).hostProfileDao())
+    private val tailnetSockets = SocketOpener(TailnetManager.getInstance(appContext)::openSocket)
     private val portForwards =
         PortForwardManager(
             scope = scope,
             hostKeyStore = hostKeyStore,
             loadForwards = { hostId -> hostRepository.getById(hostId)?.portForwards.orEmpty() },
+            newService = { NativeSshService(hostKeyPolicy = it, tailnetSockets = tailnetSockets) },
         )
     val portForwardStatus: StateFlow<Map<Long, PortForwardStatus>> = portForwards.status
 
@@ -348,6 +353,7 @@ class TerminalSessionRepository private constructor(application: Application) {
                 tailscaleStatusChecker,
                 plugins.multiplexers,
                 plugins.transports,
+                tailnetSockets,
                 onHostKeyVerificationRequired = { prompt, keyBytes ->
                     verification = PreflightHostKeyVerification(prompt, keyBytes)
                 },
@@ -398,6 +404,7 @@ class TerminalSessionRepository private constructor(application: Application) {
                 tailscaleStatusChecker,
                 plugins.multiplexers,
                 plugins.transports,
+                tailnetSockets,
             )
         val tab = TabSession(id, spec, engine)
         _tabs.value = _tabs.value + tab
@@ -618,6 +625,7 @@ class TerminalSessionRepository private constructor(application: Application) {
             multiplexerSessionName = spec.multiplexerSessionName,
             multiplexerCreateIfMissing = spec.multiplexerCreateIfMissing,
             jumpHost = spec.jumpHost,
+            viaTailnet = spec.viaTailnet,
             transportId = spec.transportId,
             transportTarget = spec.transportTarget?.value,
         )

@@ -25,6 +25,7 @@ data class TabSpec(
     val multiplexerSessionName: String? = null,
     val multiplexerCreateIfMissing: Boolean = true,
     val jumpHost: SshJumpHost? = null,
+    val viaTailnet: Boolean = false,
     val transportId: String? = null,
     val transportTarget: TransportTarget? = null,
 ) {
@@ -88,6 +89,7 @@ data class TabSpec(
             transportId = host.transportId,
             multiplexer = host.multiplexer?.takeIf { host.transport.hostsMultiplexer && multiplexers[it.id] != null },
             jumpHost = jumpHost,
+            viaTailnet = host.viaTailnet && host.transport.supportsJumpHost && jumpHost == null,
         )
     }
 }

@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.stateIn
 
 class RexPlugin : ChuchuPlugin {
     override fun register(host: PluginHost) {
+        RexServer.network = host.network
         host.registerTransport(RexTransportProvider())
     }
 }
@@ -40,7 +41,7 @@ class RexTransportProvider : TransportProvider {
             addressLabel = "Rex address",
             addressPlaceholder = "https://my-mac.tailnet.ts.net",
             description =
-                "Connects to a Rex server and opens the pane that has focus. On the computer, turn on Rex's Tailscale (`rex server tailscale on`), then run `rex server tailscale pair` and scan the code. This phone must be on the same tailnet through the Tailscale app.",
+                "Connects to a Rex server and opens the pane that has focus. On the computer, turn on Rex's Tailscale (`rex server tailscale on`), then run `rex server tailscale pair` and scan the code. This phone must be on the same tailnet, either through the Tailscale app or through chuchu's built-in tailnet in Settings.",
             pairing =
                 PairingPrompt(
                     title = "scan rex pairing code",

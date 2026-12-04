@@ -337,14 +337,17 @@ fun AddServerScreen(
             }
         }
         if (showAdditionalSettings) {
-            if (form.transport.supportsJumpHost && !isJumpServer) {
+            if (form.transport.supportsJumpHost) {
                 JumpHostSection(
                     selectedId = form.jumpHostId,
+                    viaTailnet = form.viaTailnet,
+                    showJumpHosts = !isJumpServer,
                     candidates =
                         jumpHostCandidates.filter {
                             it.canServeAsJumpHostFor(form.id) || it.id == form.jumpHostId
                         },
                     onSelect = vm::updateJumpHost,
+                    onSelectTailnet = vm::selectTailnetRoute,
                     onAddJumpServer = onAddJumpServer,
                 )
                 SectionDivider()
@@ -607,8 +610,11 @@ private fun KeyAuthSection(
 @Composable
 private fun JumpHostSection(
     selectedId: Long?,
+    viaTailnet: Boolean,
+    showJumpHosts: Boolean,
     candidates: List<HostProfile>,
     onSelect: (Long?) -> Unit,
+    onSelectTailnet: () -> Unit,
     onAddJumpServer: () -> Unit,
 ) {
     val colors = ChuColors.current
@@ -619,10 +625,16 @@ private fun JumpHostSection(
         JumpHostOption(
             label = stringResource(R.string.add_server_jump_direct),
             detail = "",
-            isSelected = selectedId == null,
+            isSelected = selectedId == null && !viaTailnet,
             onClick = { onSelect(null) },
         )
-        candidates.forEach { host ->
+        JumpHostOption(
+            label = stringResource(R.string.add_server_via_tailnet),
+            detail = stringResource(R.string.add_server_via_tailnet_detail),
+            isSelected = viaTailnet,
+            onClick = onSelectTailnet,
+        )
+        if (showJumpHosts) candidates.forEach { host ->
             JumpHostOption(
                 label = host.name,
                 detail = "${host.username}@${host.host}",
@@ -631,6 +643,7 @@ private fun JumpHostSection(
             )
         }
     }
+    if (!showJumpHosts) return
     if (selectedId != null && candidates.none { it.id == selectedId }) {
         ChuText(
             stringResource(R.string.add_server_jump_unavailable),

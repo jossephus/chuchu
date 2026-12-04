@@ -7,9 +7,14 @@ import java.io.Closeable
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
+fun interface SocketOpener {
+    fun open(host: String, port: Int): Int
+}
+
 class NativeSshService(
     private val bridge: NativeSshBridge = NativeSshBridge(),
     private val hostKeyPolicy: HostKeyPolicy,
+    private val tailnetSockets: SocketOpener? = null,
 ) : Closeable {
     private companion object {
         // Absolute in-memory ceiling; callers request 16/32 MiB, so this is the effective download limit.
@@ -113,6 +118,7 @@ class NativeSshService(
         keyPassphrase: String = "",
         ipv4Only: Boolean = false,
         jumpHost: SshJumpHost? = null,
+        viaTailnet: Boolean = false,
     ) {
         require(bridge.isLoaded()) { "Native SSH unavailable: ${bridge.nativeStatus()}" }
         close()
@@ -124,10 +130,10 @@ class NativeSshService(
         }
 
         val connected =
-            if (jumpHandle != 0L) {
-                bridge.nativeConnectViaJump(handle, jumpHandle, host, port, username)
-            } else {
-                bridge.nativeConnect(handle, host, port, username, ipv4Only)
+            when {
+                jumpHandle != 0L -> bridge.nativeConnectViaJump(handle, jumpHandle, host, port, username)
+                viaTailnet -> connectOverTailnet(handle, host, port, username)
+                else -> bridge.nativeConnect(handle, host, port, username, ipv4Only)
             }
         if (!connected) {
             throw IllegalStateException(
@@ -150,7 +156,13 @@ class NativeSshService(
         val jumpHandle = bridge.nativeCreateSession()
         check(jumpHandle != 0L) { "Failed to create native SSH session for jump host" }
         try {
-            if (!bridge.nativeConnect(jumpHandle, jumpHost.host, jumpHost.port, jumpHost.username, false)) {
+            val connected =
+                if (jumpHost.viaTailnet) {
+                    connectOverTailnet(jumpHandle, jumpHost.host, jumpHost.port, jumpHost.username)
+                } else {
+                    bridge.nativeConnect(jumpHandle, jumpHost.host, jumpHost.port, jumpHost.username, false)
+                }
+            if (!connected) {
                 throw IllegalStateException(
                     "Jump host: " + (bridge.nativeGetLastError(jumpHandle) ?: "connect failed")
                 )
@@ -173,6 +185,11 @@ class NativeSshService(
             destroyHandle(jumpHandle)
             throw e
         }
+    }
+
+    private fun connectOverTailnet(target: Long, host: String, port: Int, username: String): Boolean {
+        val opener = checkNotNull(tailnetSockets) { "Built-in tailnet is not available here" }
+        return bridge.nativeConnectFd(target, opener.open(host, port), host, port, username)
     }
 
     private fun destroyHandle(target: Long) {

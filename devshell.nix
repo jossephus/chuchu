@@ -35,6 +35,8 @@ with pkgs;
       gradle
       jdk21
       zigpkgs."0.17.0"
+      rustup
+      cmake
       ktfmt
       ktlint
 

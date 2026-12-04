@@ -75,6 +75,7 @@ class PortForwardManager(
                 privateKeyPem = spec.privateKeyPem,
                 keyPassphrase = spec.keyPassphrase,
                 jumpHost = spec.jumpHost,
+                viaTailnet = spec.viaTailnet,
             )
             service.startPortForwards(forwards)
             setStatus(hostId, PortForwardStatus.Active(forwards))
