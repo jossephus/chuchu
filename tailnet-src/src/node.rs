@@ -1,20 +1,18 @@
 use std::{
+    collections::HashMap,
     net::{IpAddr, SocketAddr},
-    os::fd::{IntoRawFd, RawFd},
+    os::fd::{FromRawFd, OwnedFd, RawFd},
     path::PathBuf,
     sync::{Arc, Mutex, OnceLock},
     time::Duration,
 };
 
-use tailscale::{AuthState, Config, Device};
+use tailscale::{AuthState, Config, Device, netstack::TcpStream};
 use tokio::runtime::Runtime;
-
-use crate::log;
 
 const AUTH_POLL_INTERVAL: Duration = Duration::from_secs(2);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(3);
-const PROXY_ACCEPT_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(i32)]
@@ -98,7 +96,6 @@ pub fn start(options: StartOptions) {
     };
     runtime().spawn(async move {
         if let Err(message) = run(generation, options).await {
-            log::error(&message);
             let mut s = shared();
             if s.generation == generation {
                 s.phase = Phase::Failed;
@@ -201,49 +198,64 @@ pub fn lookup(host: &str) -> Option<IpAddr> {
     })
 }
 
-pub fn connect(host: &str, port: u16) -> Result<RawFd, String> {
+pub fn dial(host: &str, port: u16) -> Result<u64, String> {
     let device = running_device()?;
     let host = host.to_string();
-    runtime().block_on(async move {
-        let stream = dial(&device, &host, port).await?;
-        relay_over_socketpair(stream)
-    })
+    let stream = runtime().block_on(async move { dial_stream(&device, &host, port).await })?;
+    let mut streams = pending();
+    streams.next_id += 1;
+    let id = streams.next_id;
+    streams.by_id.insert(id, stream);
+    Ok(id)
 }
 
-pub fn proxy(host: &str, port: u16, client_port: u16) -> Result<u16, String> {
-    let device = running_device()?;
-    let host = host.to_string();
-    runtime().block_on(async move {
-        let stream = dial(&device, &host, port).await?;
-        let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
-            .await
-            .map_err(|e| format!("Tailnet proxy failed: {e}"))?;
-        let local_port = listener
-            .local_addr()
-            .map_err(|e| format!("Tailnet proxy failed: {e}"))?
-            .port();
-        tokio::spawn(async move {
-            let accepted = tokio::time::timeout(PROXY_ACCEPT_TIMEOUT, async {
-                loop {
-                    match listener.accept().await {
-                        Ok((socket, peer)) if peer.port() == client_port => return Some(socket),
-                        Ok(_) => continue,
-                        Err(_) => return None,
-                    }
-                }
-            })
-            .await;
-            if let Ok(Some(mut socket)) = accepted {
-                let _ = socket.set_nodelay(true);
-                let mut stream = stream;
-                let _ = tokio::io::copy_bidirectional(&mut stream, &mut socket).await;
-            }
-        });
-        Ok(local_port)
-    })
+pub fn attach(id: u64, fd: RawFd, tcp: bool) -> Result<(), String> {
+    let socket = unsafe { OwnedFd::from_raw_fd(fd) };
+    let stream = pending()
+        .by_id
+        .remove(&id)
+        .ok_or_else(|| "Tailnet stream is gone".to_string())?;
+    let _guard = runtime().enter();
+    if tcp {
+        let socket = std::net::TcpStream::from(socket);
+        socket.set_nonblocking(true).map_err(|e| format!("Tailnet relay failed: {e}"))?;
+        let _ = socket.set_nodelay(true);
+        let socket = tokio::net::TcpStream::from_std(socket).map_err(|e| format!("Tailnet relay failed: {e}"))?;
+        runtime().spawn(relay(stream, socket));
+    } else {
+        let socket = std::os::unix::net::UnixStream::from(socket);
+        socket.set_nonblocking(true).map_err(|e| format!("Tailnet relay failed: {e}"))?;
+        let socket = tokio::net::UnixStream::from_std(socket).map_err(|e| format!("Tailnet relay failed: {e}"))?;
+        runtime().spawn(relay(stream, socket));
+    }
+    Ok(())
 }
 
-async fn dial(device: &Device, host: &str, port: u16) -> Result<tailscale::netstack::TcpStream, String> {
+pub fn release(id: u64) {
+    pending().by_id.remove(&id);
+}
+
+async fn relay<S>(mut stream: TcpStream, mut socket: S)
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    let _ = tokio::io::copy_bidirectional(&mut stream, &mut socket).await;
+}
+
+struct Pending {
+    next_id: u64,
+    by_id: HashMap<u64, TcpStream>,
+}
+
+fn pending() -> std::sync::MutexGuard<'static, Pending> {
+    static PENDING: OnceLock<Mutex<Pending>> = OnceLock::new();
+    PENDING
+        .get_or_init(|| Mutex::new(Pending { next_id: 0, by_id: HashMap::new() }))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
+async fn dial_stream(device: &Device, host: &str, port: u16) -> Result<TcpStream, String> {
     tokio::time::timeout(CONNECT_TIMEOUT, async {
         let ip = resolve(device, host).await?;
         device
@@ -253,21 +265,6 @@ async fn dial(device: &Device, host: &str, port: u16) -> Result<tailscale::netst
     })
     .await
     .map_err(|_| format!("Timed out reaching {host}:{port} over the tailnet"))?
-}
-
-fn relay_over_socketpair(stream: tailscale::netstack::TcpStream) -> Result<RawFd, String> {
-    let (local, relay) = std::os::unix::net::UnixStream::pair()
-        .map_err(|e| format!("Tailnet relay socket failed: {e}"))?;
-    relay
-        .set_nonblocking(true)
-        .map_err(|e| format!("Tailnet relay socket failed: {e}"))?;
-    let mut relay = tokio::net::UnixStream::from_std(relay)
-        .map_err(|e| format!("Tailnet relay socket failed: {e}"))?;
-    tokio::spawn(async move {
-        let mut stream = stream;
-        let _ = tokio::io::copy_bidirectional(&mut stream, &mut relay).await;
-    });
-    Ok(local.into_raw_fd())
 }
 
 async fn resolve(device: &Device, host: &str) -> Result<IpAddr, String> {

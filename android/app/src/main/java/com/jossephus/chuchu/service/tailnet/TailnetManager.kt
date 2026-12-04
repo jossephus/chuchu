@@ -3,7 +3,6 @@ package com.jossephus.chuchu.service.tailnet
 import android.content.Context
 import android.os.Build
 import java.io.File
-import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -71,20 +70,14 @@ class TailnetManager private constructor(context: Context) {
     fun openSocket(host: String, port: Int): Int {
         check(bridge.isLoaded()) { "Built-in tailnet is unavailable on this device" }
         awaitRunning()
-        val fd = bridge.nativeConnect(host, port)
-        check(fd >= 0) { bridge.nativeConnectError() ?: "Could not reach $host:$port over the tailnet" }
-        return fd
+        return bridge.nativeConnect(host, port)
     }
 
     fun isRunning(): Boolean = bridge.isLoaded() && bridge.nativePhase() == TailnetPhase.Running.ordinal
 
     fun lookupAddress(host: String): String? = if (isRunning()) bridge.nativeLookup(host) else null
 
-    fun openProxy(address: String, port: Int, clientPort: Int): Int {
-        val proxyPort = bridge.nativeProxy(address, port, clientPort)
-        if (proxyPort < 0) throw IOException(bridge.nativeConnectError() ?: "Could not reach $address:$port over the tailnet")
-        return proxyPort
-    }
+    fun openProxy(address: String, port: Int, clientPort: Int): Int = bridge.nativeProxy(address, port, clientPort)
 
     fun awaitRunning() {
         if (refresh().phase != TailnetPhase.Running) start()

@@ -1,12 +1,19 @@
 package com.jossephus.chuchu.service.tailnet
 
+import java.io.IOException
+
 class NativeTailnetBridge {
     companion object {
-        private val loadError: Throwable? =
-            runCatching { System.loadLibrary("chuchu_tailnet") }.exceptionOrNull()
+        private val available: Boolean =
+            runCatching {
+                System.loadLibrary("chuchu_jni")
+                NativeTailnetBridge().nativeAvailable()
+            }.getOrDefault(false)
     }
 
-    fun isLoaded(): Boolean = loadError == null
+    fun isLoaded(): Boolean = available
+
+    private external fun nativeAvailable(): Boolean
 
     external fun nativeStart(keyFile: String, hostname: String, authKey: String?): Boolean
 
@@ -20,11 +27,11 @@ class NativeTailnetBridge {
 
     external fun nativeSelfAddress(): String?
 
-    external fun nativeConnect(host: String, port: Int): Int
-
     external fun nativeLookup(host: String): String?
 
-    external fun nativeProxy(host: String, port: Int, clientPort: Int): Int
+    @Throws(IOException::class)
+    external fun nativeConnect(host: String, port: Int): Int
 
-    external fun nativeConnectError(): String?
+    @Throws(IOException::class)
+    external fun nativeProxy(host: String, port: Int, clientPort: Int): Int
 }

@@ -100,6 +100,7 @@ fn buildNativeLibrary(
     target: std.Build.ResolvedTarget,
     optimize: std.lang.Optimize,
     ndk_home: []const u8,
+    with_tailnet: bool,
 ) *std.Build.Step.Compile {
     const ghostty_dep = b.dependency("ghostty", .{
         .target = target,
@@ -173,6 +174,10 @@ fn buildNativeLibrary(
 
     root_module.addImport("mosh", mosh_dep.module("mosh"));
 
+    const bridge_options = b.addOptions();
+    bridge_options.addOption(bool, "tailnet", with_tailnet);
+    root_module.addOptions("build_options", bridge_options);
+
     const lib = b.addLibrary(.{
         .linkage = .dynamic,
         .name = "chuchu_jni",
@@ -200,6 +205,7 @@ fn buildNativeLibrary(
     root_module.linkSystemLibrary("log", .{});
     root_module.linkSystemLibrary("z", .{});
     lib.version_script = b.path("src/bridge/version-script.map");
+    if (with_tailnet) linkTailnetArchive(b, lib, target.result, libc_config, ndk_home);
 
     b.installArtifact(lib);
     return lib;
@@ -222,34 +228,20 @@ fn cargoEnvName(b: *std.Build, comptime prefix: []const u8, triple: []const u8) 
     return name;
 }
 
-const tailnet_jni_symbols = [_][]const u8{
-    "Java_com_jossephus_chuchu_service_tailnet_NativeTailnetBridge_nativeStart",
-    "Java_com_jossephus_chuchu_service_tailnet_NativeTailnetBridge_nativeStop",
-    "Java_com_jossephus_chuchu_service_tailnet_NativeTailnetBridge_nativePhase",
-    "Java_com_jossephus_chuchu_service_tailnet_NativeTailnetBridge_nativeAuthUrl",
-    "Java_com_jossephus_chuchu_service_tailnet_NativeTailnetBridge_nativeError",
-    "Java_com_jossephus_chuchu_service_tailnet_NativeTailnetBridge_nativeSelfAddress",
-    "Java_com_jossephus_chuchu_service_tailnet_NativeTailnetBridge_nativeConnect",
-    "Java_com_jossephus_chuchu_service_tailnet_NativeTailnetBridge_nativeConnectError",
-    "Java_com_jossephus_chuchu_service_tailnet_NativeTailnetBridge_nativeLookup",
-    "Java_com_jossephus_chuchu_service_tailnet_NativeTailnetBridge_nativeProxy",
-};
-
 fn zigCcTarget(b: *std.Build, target: std.Target) []const u8 {
     const triple = ndk.getAndroidTriple(target) catch unreachable;
     return b.fmt("{s}.{d}", .{ triple, target.os.version_range.linux.android });
 }
 
-fn linkTailnetLibrary(
+fn linkTailnetArchive(
     b: *std.Build,
-    target: std.Build.ResolvedTarget,
-    optimize: std.lang.Optimize,
+    lib: *std.Build.Step.Compile,
+    target: std.Target,
     libc_file: std.Build.LazyPath,
-    ndk_lib_dir: []const u8,
-    unwind_archive: []const u8,
-) *std.Build.Step.Compile {
-    const rust_triple = rustTriple(target.result);
-    const zig_cc = b.fmt("{s} cc -target {s}", .{ b.graph.zig_exe, zigCcTarget(b, target.result) });
+    ndk_home: []const u8,
+) void {
+    const rust_triple = rustTriple(target);
+    const zig_cc = b.fmt("{s} cc -target {s}", .{ b.graph.zig_exe, zigCcTarget(b, target) });
 
     const cargo = b.addSystemCommand(&.{
         "sh",
@@ -258,7 +250,7 @@ fn linkTailnetLibrary(
         "sh",
     });
     cargo.addFileArg(libc_file);
-    cargo.addArgs(&.{ "cargo", "rustc", "--release", "--locked", "--lib", "--crate-type", "staticlib", "--target", rust_triple });
+    cargo.addArgs(&.{ "cargo", "build", "--release", "--locked", "--target", rust_triple });
     cargo.setCwd(b.path("../tailnet-src"));
     cargo.has_side_effects = true;
     cargo.setEnvironmentVariable("CRATE_CC_NO_DEFAULTS", "1");
@@ -269,31 +261,11 @@ fn linkTailnetLibrary(
         "-Os -fPIC -fno-sanitize=undefined -ffunction-sections -fdata-sections",
     );
 
-    const archive = b.path(b.fmt("../tailnet-src/target/{s}/release/libchuchu_tailnet.a", .{rust_triple}));
-    const module = b.createModule(.{
-        .target = target,
-        .optimize = optimize,
-        .link_libc = true,
-        .strip = true,
-    });
-    module.addObjectFile(archive);
-    module.addObjectFile(.{ .cwd_relative = unwind_archive });
-    module.addLibraryPath(.{ .cwd_relative = ndk_lib_dir });
-    module.linkSystemLibrary("log", .{});
-    module.linkSystemLibrary("dl", .{});
-    module.linkSystemLibrary("m", .{});
-
-    const lib = b.addLibrary(.{
-        .linkage = .dynamic,
-        .name = "chuchu_tailnet",
-        .root_module = module,
-    });
     lib.step.dependOn(&cargo.step);
-    lib.setLibCFile(libc_file);
-    lib.link_gc_sections = true;
-    lib.version_script = b.path("src/bridge/tailnet-version-script.map");
-    for (tailnet_jni_symbols) |symbol| lib.forceUndefinedSymbol(symbol);
-    return lib;
+    lib.root_module.addObjectFile(b.path(b.fmt("../tailnet-src/target/{s}/release/libchuchu_tailnet.a", .{rust_triple})));
+    lib.root_module.addObjectFile(.{ .cwd_relative = ndkUnwindArchive(b, ndk_home, target) });
+    lib.root_module.linkSystemLibrary("dl", .{});
+    lib.root_module.linkSystemLibrary("m", .{});
 }
 
 fn ndkUnwindArchive(b: *std.Build, ndk_home: []const u8, target: std.Target) []const u8 {
@@ -316,20 +288,6 @@ fn ndkUnwindArchive(b: *std.Build, ndk_home: []const u8, target: std.Target) []c
     return b.pathJoin(&.{ clang_dir, version, "lib", "linux", arch, "libunwind.a" });
 }
 
-fn buildTailnetLibrary(
-    b: *std.Build,
-    target: std.Build.ResolvedTarget,
-    optimize: std.lang.Optimize,
-    ndk_home: []const u8,
-) *std.Build.Step.Compile {
-    const android_target = ndk.getAndroidTriple(target.result) catch unreachable;
-    const api: u32 = target.result.os.version_range.linux.android;
-    const ndk_sysroot = b.pathJoin(&.{ ndk_home, "toolchains", "llvm", "prebuilt", ndkPrebuiltTag(), "sysroot" });
-    const libc_file = ndk.createLibC(b, android_target, api, ndk_sysroot);
-    const lib_dir = b.pathJoin(&.{ ndk_sysroot, "usr", "lib", android_target, b.fmt("{d}", .{api}) });
-    return linkTailnetLibrary(b, target, optimize, libc_file, lib_dir, ndkUnwindArchive(b, ndk_home, target.result));
-}
-
 pub fn build(b: *std.Build) void {
     const optimize = b.standardOptimizeOption(.{});
     const build_targets = resolveBuildTargets(b);
@@ -344,7 +302,7 @@ pub fn build(b: *std.Build) void {
 
         for (build_targets) |target_query| {
             const resolved_target = b.resolveTargetQuery(target_query);
-            const native_lib = buildNativeLibrary(b, resolved_target, optimize, ndk_home);
+            const native_lib = buildNativeLibrary(b, resolved_target, optimize, ndk_home, build_tailnet);
             native_step.dependOn(&native_lib.step);
 
             const abi_name = ndk.getOutputDir(resolved_target.result) catch unreachable;
@@ -354,15 +312,6 @@ pub fn build(b: *std.Build) void {
                 native_lib.getEmittedBin(),
                 b.fmt("../android/app/src/main/jniLibs/{s}/libchuchu_jni.so", .{abi_name}),
             );
-
-            if (build_tailnet) {
-                const tailnet = buildTailnetLibrary(b, resolved_target, optimize, ndk_home);
-                native_step.dependOn(&tailnet.step);
-                update_jni_libs.addCopyFileToSource(
-                    tailnet.getEmittedBin(),
-                    b.fmt("../android/app/src/main/jniLibs/{s}/libchuchu_tailnet.so", .{abi_name}),
-                );
-            }
         }
     }
 
