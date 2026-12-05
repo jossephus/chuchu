@@ -8,7 +8,7 @@ use std::{
 };
 
 use tailscale::{AuthState, Config, Device, netstack::TcpStream};
-use tokio::runtime::Runtime;
+use tokio::{runtime::Runtime, task::JoinHandle};
 
 const AUTH_POLL_INTERVAL: Duration = Duration::from_secs(2);
 const START_TIMEOUT: Duration = Duration::from_secs(30);
@@ -35,6 +35,7 @@ struct Shared {
     error: Option<String>,
     self_ipv4: Option<String>,
     device: Option<Arc<Device>>,
+    startup: Option<JoinHandle<()>>,
 }
 
 static SHARED: Mutex<Shared> = Mutex::new(Shared {
@@ -45,6 +46,7 @@ static SHARED: Mutex<Shared> = Mutex::new(Shared {
     error: None,
     self_ipv4: None,
     device: None,
+    startup: None,
 });
 
 static CHANGED: Condvar = Condvar::new();
@@ -107,25 +109,22 @@ pub struct StartOptions {
 }
 
 pub fn start(options: StartOptions) {
-    let generation = {
-        let mut s = shared();
-        if matches!(s.phase, Phase::Starting | Phase::NeedsLogin | Phase::Running) {
-            return;
-        }
-        s.generation += 1;
-        s.phase = Phase::Starting;
-        s.auth_url = None;
-        s.error = None;
-        s.self_ipv4 = None;
-        let generation = s.generation;
-        changed(s);
-        generation
-    };
-    runtime().spawn(async move {
+    let mut s = shared();
+    if matches!(s.phase, Phase::Starting | Phase::NeedsLogin | Phase::Running) {
+        return;
+    }
+    s.generation += 1;
+    s.phase = Phase::Starting;
+    s.auth_url = None;
+    s.error = None;
+    s.self_ipv4 = None;
+    let generation = s.generation;
+    s.startup = Some(runtime().spawn(async move {
         if let Err(message) = run(generation, options).await {
             fail(generation, message);
         }
-    });
+    }));
+    changed(s);
     runtime().spawn(async move {
         tokio::time::sleep(START_TIMEOUT).await;
         let s = shared();
@@ -203,21 +202,36 @@ fn update(generation: u64, apply: impl FnOnce(&mut Shared)) -> bool {
 }
 
 pub fn stop() {
-    let device = {
+    let (startup, device) = {
         let mut s = shared();
         s.generation += 1;
         s.phase = Phase::Stopped;
         s.auth_url = None;
         s.error = None;
         s.self_ipv4 = None;
-        let device = s.device.take();
+        let taken = (s.startup.take(), s.device.take());
         changed(s);
-        device
+        taken
     };
-    let Some(device) = device else { return };
     runtime().block_on(async move {
-        if let Ok(device) = Arc::try_unwrap(device) {
-            device.shutdown(Some(SHUTDOWN_TIMEOUT)).await;
+        if let Some(startup) = startup {
+            startup.abort();
+            let _ = startup.await;
+        }
+        let Some(mut device) = device else { return };
+        let deadline = tokio::time::Instant::now() + CONNECT_TIMEOUT;
+        loop {
+            match Arc::try_unwrap(device) {
+                Ok(device) => {
+                    device.shutdown(Some(SHUTDOWN_TIMEOUT)).await;
+                    return;
+                }
+                Err(shared) if tokio::time::Instant::now() < deadline => {
+                    device = shared;
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+                Err(_) => return,
+            }
         }
     });
 }
@@ -228,16 +242,17 @@ pub fn sign_out(state_dir: &Path) {
     changed(shared());
 }
 
-fn running_device() -> Result<Arc<Device>, String> {
+fn running_device() -> Result<(Arc<Device>, u64), String> {
     let s = shared();
     if s.phase != Phase::Running {
         return Err("Tailnet is not connected".to_string());
     }
-    s.device.clone().ok_or_else(|| "Tailnet is not connected".to_string())
+    let device = s.device.clone().ok_or_else(|| "Tailnet is not connected".to_string())?;
+    Ok((device, s.generation))
 }
 
 pub fn route(host: &str) -> Option<IpAddr> {
-    let device = running_device().ok()?;
+    let (device, _) = running_device().ok()?;
     let host = host.to_string();
     runtime().block_on(async move {
         tokio::time::timeout(CONNECT_TIMEOUT, tailnet_address(&device, &host))
@@ -257,13 +272,16 @@ async fn tailnet_address(device: &Device, host: &str) -> Option<IpAddr> {
 }
 
 pub fn dial(ip: IpAddr, port: u16) -> Result<u64, String> {
-    let device = running_device()?;
+    let (device, generation) = running_device()?;
     let stream = runtime().block_on(async move {
         tokio::time::timeout(CONNECT_TIMEOUT, device.tcp_connect(SocketAddr::new(ip, port)))
             .await
             .map_err(|_| format!("Timed out reaching {ip}:{port} over the tailnet"))?
             .map_err(|e| format!("Could not reach {ip}:{port} over the tailnet: {e}"))
     })?;
+    if shared().generation != generation {
+        return Err("Tailnet was disconnected".to_string());
+    }
     let mut streams = pending();
     streams.next_id += 1;
     let id = streams.next_id;

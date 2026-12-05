@@ -8,6 +8,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -39,6 +41,9 @@ class RexControlConnection(private val http: OkHttpClient) : Closeable {
                 .url(endpoint.webSocketUrl("/api/control"))
                 .header("Sec-WebSocket-Protocol", PROTOCOL)
                 .build()
+        // Resolve first: on a tailnet name this may start the built-in node (bounded by its own
+        // 30 s start timeout), which must not eat into the 12 s budget for Rex's welcome.
+        withContext(Dispatchers.IO) { http.dns.lookup(request.url.host) }
         socket = http.newWebSocket(request, listener)
         withTimeoutOrNull(OPEN_TIMEOUT_MS) { welcomed.await() }
             ?: throw RexConnectionException("Rex at ${endpoint.url} did not answer within ${OPEN_TIMEOUT_MS / 1000}s")

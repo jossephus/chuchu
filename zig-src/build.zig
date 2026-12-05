@@ -244,12 +244,14 @@ fn linkTailnetArchive(
     const target_dir = std.Build.LazyPath.cache_root.path(b, "cargo");
     const zig_cc = b.fmt("{s} cc -target {s}", .{ b.graph.zig_exe, zigCcTarget(b, target) });
 
-    const cargo = b.addSystemCommand(&.{
-        "sh",
-        "-c",
-        "libc=\"$1\"; target=\"$2\"; crate=\"$3\"; shift 3; export ZIG_LIBC=\"$(cd \"$(dirname \"$libc\")\" && pwd)/$(basename \"$libc\")\"; mkdir -p \"$target\"; export CARGO_TARGET_DIR=\"$(cd \"$target\" && pwd)\"; cd \"$crate\"; exec \"$@\"",
-        "sh",
+    const cargo_run = b.addExecutable(.{
+        .name = "cargo_run",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/cargo_run.zig"),
+            .target = b.graph.host,
+        }),
     });
+    const cargo = b.addRunArtifact(cargo_run);
     cargo.addFileArg(libc_file);
     cargo.addDirectoryArg(target_dir);
     cargo.addDirectoryArg(b.path("tailnet"));

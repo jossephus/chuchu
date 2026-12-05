@@ -248,7 +248,8 @@ fn acceptExpectedPeer(proxy: Proxy) ?c_int {
         var length: c.socklen_t = @sizeOf(c.struct_sockaddr_in);
         const client = c.accept(proxy.listen_fd, @ptrCast(&peer), &length);
         if (client < 0) continue;
-        if (peer.sin_family == c.AF_INET and std.mem.bigToNative(u16, peer.sin_port) == proxy.client_port) return client;
+        const from_loopback = peer.sin_addr.s_addr == std.mem.nativeToBig(u32, 0x7f00_0001);
+        if (peer.sin_family == c.AF_INET and from_loopback and std.mem.bigToNative(u16, peer.sin_port) == proxy.client_port) return client;
         _ = c.close(client);
     }
 }

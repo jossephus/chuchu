@@ -33,6 +33,7 @@
         "build.zig.zon",
         "native",
         "tailnet",
+        "tools",
         "src",
     },
 }
