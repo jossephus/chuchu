@@ -114,6 +114,7 @@ class NativeSshService(
         keyPassphrase: String = "",
         ipv4Only: Boolean = false,
         jumpHost: SshJumpHost? = null,
+        direct: Boolean = false,
     ) {
         require(bridge.isLoaded()) { "Native SSH unavailable: ${bridge.nativeStatus()}" }
         close()
@@ -128,7 +129,7 @@ class NativeSshService(
             if (jumpHandle != 0L) {
                 bridge.nativeConnectViaJump(handle, jumpHandle, host, port, username)
             } else {
-                openConnection(handle, host, port, username, ipv4Only)
+                openConnection(handle, host, port, username, ipv4Only, direct)
             }
         if (!connected) {
             throw IllegalStateException(
@@ -176,8 +177,17 @@ class NativeSshService(
         }
     }
 
-    private fun openConnection(target: Long, host: String, port: Int, username: String, ipv4Only: Boolean): Boolean {
-        val fd = dialer.dial(host, port) ?: return bridge.nativeConnect(target, host, port, username, ipv4Only)
+    /** [direct] skips [dialer]: callers like Mosh need a real IP peer, not a tailnet-relayed socket. */
+    private fun openConnection(
+        target: Long,
+        host: String,
+        port: Int,
+        username: String,
+        ipv4Only: Boolean,
+        direct: Boolean = false,
+    ): Boolean {
+        val fd = (if (direct) null else dialer.dial(host, port))
+            ?: return bridge.nativeConnect(target, host, port, username, ipv4Only)
         return bridge.nativeConnectFd(target, fd, host, port, username)
     }
 

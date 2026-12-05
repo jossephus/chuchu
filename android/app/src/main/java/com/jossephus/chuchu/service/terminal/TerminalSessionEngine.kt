@@ -12,6 +12,7 @@ import com.jossephus.chuchu.service.mosh.MoshEventType
 import com.jossephus.chuchu.service.mosh.MoshReconnectPolicy
 import com.jossephus.chuchu.service.mosh.MoshState
 import com.jossephus.chuchu.service.mosh.NativeMoshService
+import com.jossephus.chuchu.service.tailnet.looksLikeTailnetHost
 import com.jossephus.chuchu.plugin.Registry
 import com.jossephus.chuchu.plugin.api.MultiplexerProvider
 import com.jossephus.chuchu.plugin.api.ProgramStatus
@@ -1070,17 +1071,29 @@ class TerminalSessionEngine(
         Log.d("TerminalSession", "MOSH: Phase 1 — SSH bootstrap start")
         moshContact.reset()
         check(nativeSsh.isAvailable()) { "Native SSH unavailable for mosh bootstrap" }
-        nativeSsh.connect(
-            host = params.host,
-            port = params.port,
-            username = username,
-            authMethod = params.authMethod,
-            password = if (params.authMethod == AuthMethod.Password) params.password else "",
-            publicKeyOpenSsh = params.publicKeyOpenSsh,
-            privateKeyPem = params.privateKeyPem,
-            keyPassphrase = params.keyPassphrase,
-            ipv4Only = true,
-        )
+        // Mosh's UDP goes straight to the host, so its SSH bootstrap must too: the built-in
+        // tailnet only relays TCP, and a relayed socket has no peer IP for the UDP endpoint.
+        try {
+            nativeSsh.connect(
+                host = params.host,
+                port = params.port,
+                username = username,
+                authMethod = params.authMethod,
+                password = if (params.authMethod == AuthMethod.Password) params.password else "",
+                publicKeyOpenSsh = params.publicKeyOpenSsh,
+                privateKeyPem = params.privateKeyPem,
+                keyPassphrase = params.keyPassphrase,
+                ipv4Only = true,
+                direct = true,
+            )
+        } catch (err: IllegalStateException) {
+            if (!looksLikeTailnetHost(params.host)) throw err
+            throw IllegalStateException(
+                "${err.message}. Mosh connects directly and can't use the built-in tailnet; " +
+                    "use SSH for this server, or turn on the Tailscale app.",
+                err,
+            )
+        }
         val endpointHost =
             try {
                 MoshEndpointAddress.fromSshPeer(params.host, nativeSsh.peerAddress())

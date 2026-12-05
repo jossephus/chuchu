@@ -36,6 +36,7 @@ struct Shared {
     self_ipv4: Option<String>,
     device: Option<Arc<Device>>,
     startup: Option<JoinHandle<()>>,
+    signing_out: bool,
 }
 
 static SHARED: Mutex<Shared> = Mutex::new(Shared {
@@ -47,6 +48,7 @@ static SHARED: Mutex<Shared> = Mutex::new(Shared {
     self_ipv4: None,
     device: None,
     startup: None,
+    signing_out: false,
 });
 
 static CHANGED: Condvar = Condvar::new();
@@ -110,7 +112,8 @@ pub struct StartOptions {
 
 pub fn start(options: StartOptions) {
     let mut s = shared();
-    if matches!(s.phase, Phase::Starting | Phase::NeedsLogin | Phase::Running) {
+    // A start during sign-out would bring the node back up on keys that are about to be deleted.
+    if s.signing_out || matches!(s.phase, Phase::Starting | Phase::NeedsLogin | Phase::Running) {
         return;
     }
     s.generation += 1;
@@ -135,15 +138,25 @@ pub fn start(options: StartOptions) {
     });
 }
 
+/// Ends `generation` as Failed. The generation is bumped so a startup that is still waiting
+/// (e.g. on sign-in after the start timeout) can't later publish Running; the startup task is
+/// cancelled and its device shut down in the background, since `fail` may run on that task.
 fn fail(generation: u64, message: String) {
-    let mut s = shared();
-    if s.generation != generation {
-        return;
-    }
-    s.phase = Phase::Failed;
-    s.error = Some(message);
-    s.device = None;
-    changed(s);
+    let (startup, device) = {
+        let mut s = shared();
+        if s.generation != generation {
+            return;
+        }
+        s.generation += 1;
+        s.phase = Phase::Failed;
+        s.error = Some(message);
+        s.auth_url = None;
+        s.self_ipv4 = None;
+        let taken = (s.startup.take(), s.device.take());
+        changed(s);
+        taken
+    };
+    runtime().spawn(teardown(startup, device));
 }
 
 async fn run(generation: u64, options: StartOptions) -> Result<(), String> {
@@ -213,33 +226,40 @@ pub fn stop() {
         changed(s);
         taken
     };
-    runtime().block_on(async move {
-        if let Some(startup) = startup {
-            startup.abort();
-            let _ = startup.await;
-        }
-        let Some(mut device) = device else { return };
-        let deadline = tokio::time::Instant::now() + CONNECT_TIMEOUT;
-        loop {
-            match Arc::try_unwrap(device) {
-                Ok(device) => {
-                    device.shutdown(Some(SHUTDOWN_TIMEOUT)).await;
-                    return;
-                }
-                Err(shared) if tokio::time::Instant::now() < deadline => {
-                    device = shared;
-                    tokio::time::sleep(Duration::from_millis(50)).await;
-                }
-                Err(_) => return,
+    runtime().block_on(teardown(startup, device));
+}
+
+/// Cancels a startup task and shuts its device down once in-flight dials let go of it
+/// (bounded by CONNECT_TIMEOUT, the longest a dial holds the device).
+async fn teardown(startup: Option<JoinHandle<()>>, device: Option<Arc<Device>>) {
+    if let Some(startup) = startup {
+        startup.abort();
+        let _ = startup.await;
+    }
+    let Some(mut device) = device else { return };
+    let deadline = tokio::time::Instant::now() + CONNECT_TIMEOUT;
+    loop {
+        match Arc::try_unwrap(device) {
+            Ok(device) => {
+                device.shutdown(Some(SHUTDOWN_TIMEOUT)).await;
+                return;
             }
+            Err(shared) if tokio::time::Instant::now() < deadline => {
+                device = shared;
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            Err(_) => return,
         }
-    });
+    }
 }
 
 pub fn sign_out(state_dir: &Path) {
+    shared().signing_out = true;
     stop();
     let _ = std::fs::remove_dir_all(state_dir);
-    changed(shared());
+    let mut s = shared();
+    s.signing_out = false;
+    changed(s);
 }
 
 fn running_device() -> Result<(Arc<Device>, u64), String> {
