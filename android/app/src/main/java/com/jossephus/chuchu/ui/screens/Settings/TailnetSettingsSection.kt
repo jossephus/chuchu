@@ -6,7 +6,6 @@ import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -45,7 +44,6 @@ fun TailnetSettingsSection() {
     val scope = rememberCoroutineScope()
     var openedUrl by remember { mutableStateOf<String?>(null) }
     val typography = ChuTypography.current
-    val colors = ChuColors.current
 
     LaunchedEffect(state.authUrl) {
         val url = state.authUrl
@@ -57,28 +55,14 @@ fun TailnetSettingsSection() {
 
     TailnetHeader()
     Spacer(modifier = Modifier.height(12.dp))
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            ChuText(stringResource(R.string.settings_tailnet_title), style = typography.label)
-            ChuText(statusText(state), style = typography.bodySmall, color = statusColor(state))
-        }
-        TailnetActions(
-            state = state,
-            onStart = { scope.launch(Dispatchers.IO) { manager.start() } },
-            onOpenLogin = { state.authUrl?.let { openUrl(context, it) } },
-            onStop = { scope.launch(Dispatchers.IO) { manager.stop() } },
-            onSignOut = { scope.launch(Dispatchers.IO) { manager.signOut() } },
-        )
-    }
-    Spacer(modifier = Modifier.height(4.dp))
-    ChuText(
-        stringResource(R.string.settings_tailnet_hint, state.hostname),
-        style = typography.bodySmall,
-        color = colors.textMuted,
+    ChuText(statusText(state), style = typography.label, color = statusColor(state))
+    Spacer(modifier = Modifier.height(8.dp))
+    TailnetActions(
+        state = state,
+        onStart = { scope.launch(Dispatchers.IO) { manager.start() } },
+        onOpenLogin = { state.authUrl?.let { openUrl(context, it) } },
+        onStop = { scope.launch(Dispatchers.IO) { manager.stop() } },
+        onSignOut = { scope.launch(Dispatchers.IO) { manager.signOut() } },
     )
 }
 
@@ -143,7 +127,7 @@ private fun statusText(state: TailnetState): String =
         TailnetPhase.Starting -> stringResource(R.string.settings_tailnet_status_starting)
         TailnetPhase.NeedsLogin -> stringResource(R.string.settings_tailnet_status_needs_login)
         TailnetPhase.Running ->
-            stringResource(R.string.settings_tailnet_status_connected, state.address ?: "")
+            stringResource(R.string.settings_tailnet_status_connected, state.hostname)
         TailnetPhase.Failed -> state.error ?: stringResource(R.string.settings_tailnet_status_failed)
     }
 

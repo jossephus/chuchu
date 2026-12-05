@@ -411,8 +411,6 @@
     <string name="settings_backup_title">ssh hosts &amp; keys backup</string>
     <string name="settings_backup_hint">encrypted export/import.</string>
     <string name="settings_tailnet_header">TAILNET</string>
-    <string name="settings_tailnet_title">built-in tailnet</string>
-    <string name="settings_tailnet_hint">chuchu joins your tailnet as %1$s. Servers whose address is a machine on your tailnet, or behind one of its subnet routes, connect through it without the Tailscale app or a VPN.</string>
     <string name="settings_tailnet_sign_in">sign in</string>
     <string name="settings_tailnet_connect">connect</string>
     <string name="settings_tailnet_open_login">open login</string>
