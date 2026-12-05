@@ -100,6 +100,7 @@ fn buildNativeLibrary(
     target: std.Build.ResolvedTarget,
     optimize: std.lang.Optimize,
     ndk_home: []const u8,
+    with_tailnet: bool,
 ) *std.Build.Step.Compile {
     const ghostty_dep = b.dependency("ghostty", .{
         .target = target,
@@ -173,6 +174,10 @@ fn buildNativeLibrary(
 
     root_module.addImport("mosh", mosh_dep.module("mosh"));
 
+    const bridge_options = b.addOptions();
+    bridge_options.addOption(bool, "tailnet", with_tailnet);
+    root_module.addOptions("build_options", bridge_options);
+
     const lib = b.addLibrary(.{
         .linkage = .dynamic,
         .name = "chuchu_jni",
@@ -200,14 +205,97 @@ fn buildNativeLibrary(
     root_module.linkSystemLibrary("log", .{});
     root_module.linkSystemLibrary("z", .{});
     lib.version_script = b.path("src/bridge/version-script.map");
+    if (with_tailnet) linkTailnetArchive(b, lib, target.result, libc_config, ndk_home);
 
     b.installArtifact(lib);
     return lib;
 }
 
+fn rustTriple(target: std.Target) []const u8 {
+    return switch (target.cpu.arch) {
+        .aarch64 => "aarch64-linux-android",
+        .arm => "armv7-linux-androideabi",
+        .x86_64 => "x86_64-linux-android",
+        else => std.debug.panic("no Rust target for {s}", .{@tagName(target.cpu.arch)}),
+    };
+}
+
+fn cargoEnvName(b: *std.Build, comptime prefix: []const u8, triple: []const u8) []const u8 {
+    const name = b.fmt(prefix ++ "{s}", .{triple});
+    for (name[prefix.len..]) |*char| {
+        if (char.* == '-') char.* = '_';
+    }
+    return name;
+}
+
+fn zigCcTarget(b: *std.Build, target: std.Target) []const u8 {
+    const triple = ndk.getAndroidTriple(target) catch unreachable;
+    return b.fmt("{s}.{d}", .{ triple, target.os.version_range.linux.android });
+}
+
+fn linkTailnetArchive(
+    b: *std.Build,
+    lib: *std.Build.Step.Compile,
+    target: std.Target,
+    libc_file: std.Build.LazyPath,
+    ndk_home: []const u8,
+) void {
+    const rust_triple = rustTriple(target);
+    const target_dir = std.Build.LazyPath.cache_root.path(b, "cargo");
+    const zig_cc = b.fmt("{s} cc -target {s}", .{ b.graph.zig_exe, zigCcTarget(b, target) });
+
+    const cargo_run = b.addExecutable(.{
+        .name = "cargo_run",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/cargo_run.zig"),
+            .target = b.graph.host,
+        }),
+    });
+    const cargo = b.addRunArtifact(cargo_run);
+    cargo.addFileArg(libc_file);
+    cargo.addDirectoryArg(target_dir);
+    cargo.addDirectoryArg(b.path("tailnet"));
+    cargo.addArgs(&.{ "cargo", "build", "--release", "--locked", "--target", rust_triple });
+    cargo.has_side_effects = true;
+    cargo.setEnvironmentVariable("CRATE_CC_NO_DEFAULTS", "1");
+    cargo.setEnvironmentVariable(cargoEnvName(b, "CC_", rust_triple), zig_cc);
+    cargo.setEnvironmentVariable(cargoEnvName(b, "AR_", rust_triple), b.fmt("{s} ar", .{b.graph.zig_exe}));
+    cargo.setEnvironmentVariable(
+        cargoEnvName(b, "CFLAGS_", rust_triple),
+        "-Os -fPIC -fno-sanitize=undefined -ffunction-sections -fdata-sections",
+    );
+
+    lib.step.dependOn(&cargo.step);
+    lib.root_module.addObjectFile(target_dir.path(b, b.fmt("{s}/release/libchuchu_tailnet.a", .{rust_triple})));
+    lib.root_module.addObjectFile(.{ .cwd_relative = ndkUnwindArchive(b, ndk_home, target) });
+    lib.root_module.linkSystemLibrary("dl", .{});
+    lib.root_module.linkSystemLibrary("m", .{});
+}
+
+fn ndkUnwindArchive(b: *std.Build, ndk_home: []const u8, target: std.Target) []const u8 {
+    const clang_dir = b.pathJoin(&.{ ndk_home, "toolchains", "llvm", "prebuilt", ndkPrebuiltTag(), "lib", "clang" });
+    const io = b.graph.io;
+    var dir = std.Io.Dir.cwd().openDir(io, clang_dir, .{ .iterate = true }) catch |err| {
+        std.debug.panic("cannot open {s}: {s}", .{ clang_dir, @errorName(err) });
+    };
+    defer dir.close(io);
+    var iter = dir.iterate();
+    const version = while (iter.next(io) catch null) |entry| {
+        if (entry.kind == .directory) break b.graph.dupeString(entry.name);
+    } else std.debug.panic("no clang runtime in {s}", .{clang_dir});
+    const arch = switch (target.cpu.arch) {
+        .aarch64 => "aarch64",
+        .arm => "arm",
+        .x86_64 => "x86_64",
+        else => unreachable,
+    };
+    return b.pathJoin(&.{ clang_dir, version, "lib", "linux", arch, "libunwind.a" });
+}
+
 pub fn build(b: *std.Build) void {
     const optimize = b.standardOptimizeOption(.{});
     const build_targets = resolveBuildTargets(b);
+    const build_tailnet = b.option(bool, "tailnet", "Build the built-in tailnet library (default: true)") orelse true;
     const ndk_root = androidNdkRoot(b);
 
     const native_step = b.step("native", "Build native JNI library");
@@ -218,7 +306,7 @@ pub fn build(b: *std.Build) void {
 
         for (build_targets) |target_query| {
             const resolved_target = b.resolveTargetQuery(target_query);
-            const native_lib = buildNativeLibrary(b, resolved_target, optimize, ndk_home);
+            const native_lib = buildNativeLibrary(b, resolved_target, optimize, ndk_home, build_tailnet);
             native_step.dependOn(&native_lib.step);
 
             const abi_name = ndk.getOutputDir(resolved_target.result) catch unreachable;

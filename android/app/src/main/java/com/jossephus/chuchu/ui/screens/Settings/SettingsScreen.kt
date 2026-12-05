@@ -365,4 +365,6 @@ private fun GeneralSettings(
         style = typography.bodySmall,
         color = colors.textMuted,
     )
+    Spacer(modifier = Modifier.height(16.dp))
+    TailnetSettingsSection()
 }

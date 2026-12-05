@@ -18,6 +18,9 @@
 -keepclassmembers class com.jossephus.chuchu.service.ssh.NativeSshBridge {
     *** native*;
 }
+-keepclassmembers class com.jossephus.chuchu.service.tailnet.NativeTailnetBridge {
+    *** native*;
+}
 
 # === Room: keep entities, DAOs, and database ===
 -keep class * extends androidx.room.RoomDatabase

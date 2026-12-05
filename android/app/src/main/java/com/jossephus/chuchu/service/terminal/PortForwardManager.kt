@@ -32,7 +32,7 @@ class PortForwardManager(
     private val scope: CoroutineScope,
     private val hostKeyStore: HostKeyStore,
     private val loadForwards: suspend (Long) -> List<PortForward>,
-    private val newService: (HostKeyPolicy) -> NativeSshService = { NativeSshService(hostKeyPolicy = it) },
+    private val newService: (HostKeyPolicy) -> NativeSshService,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val jobs = ConcurrentHashMap<Long, Job>()

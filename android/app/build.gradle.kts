@@ -83,6 +83,11 @@ android {
     buildFeatures {
         compose = true
     }
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
     testOptions {
         unitTests {
             // Robolectric needs the merged resources to resolve app resources in tests.

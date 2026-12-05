@@ -1,15 +1,12 @@
 package com.jossephus.chuchu.plugins.rex
 
 import android.util.Log
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
@@ -29,7 +26,7 @@ data class RexAttachment(val sessionId: String, val blockId: String) {
  * scratch, two list screens loaded everything twice, and each pane was a separate
  * client to Rex.
  */
-internal class RexServer private constructor(val endpoint: RexEndpoint) {
+internal class RexServer(val endpoint: RexEndpoint, http: OkHttpClient) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val control = RexControlConnection(http)
     val browser = RexSessionBrowser(this)
@@ -120,7 +117,7 @@ internal class RexServer private constructor(val endpoint: RexEndpoint) {
 
     suspend fun programStatus(pane: RexAttachment): JSONObject = control.call(PROGRAM_STATUS_METHOD, pane.payload())
 
-    private fun close() {
+    internal fun close() {
         browser.close()
         control.close()
         scope.cancel()
@@ -169,83 +166,13 @@ internal class RexServer private constructor(val endpoint: RexEndpoint) {
 
     private fun shellLayout(): JSONObject = JSONObject().put("block", JSONObject().put("flavor", SHELL_FLAVOR))
 
-    private class Entry(val server: RexServer) {
-        var users = 0
-        var closing: Job? = null
-    }
-
-    /**
-     * Servers are shared per address and reference-counted. One stays open briefly after
-     * its last user leaves, so going from a pane back to the list (or the reverse) reuses
-     * the connection instead of reconnecting.
-     */
     companion object {
         private const val TAG = "RexServer"
-        private const val LINGER_MS = 30_000L
         private const val SHELL_FLAVOR = "com.superlogical.terminal.shell"
         private const val TERMINAL_WRITE = "com.superlogical.terminal.write"
         private const val TERMINAL_RESIZE = "com.superlogical.terminal.resize"
         private const val TITLE_METHOD = "com.superlogical.terminal.title"
         private const val PROCESS_METHOD = "com.superlogical.terminal.process"
         private const val PROGRAM_STATUS_METHOD = "com.superlogical.terminal.program_status"
-
-        private val entries = mutableMapOf<String, Entry>()
-        private val poolScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
-        internal val http: OkHttpClient by lazy {
-            OkHttpClient.Builder()
-                .connectTimeout(10, TimeUnit.SECONDS)
-                .readTimeout(0, TimeUnit.MILLISECONDS)
-                .pingInterval(30, TimeUnit.SECONDS)
-                .build()
-        }
-
-        @Synchronized
-        fun acquire(endpoint: RexEndpoint): RexServer {
-            val entry =
-                entries[endpoint.url]?.takeUnless { it.server.isEnded }
-                    ?: Entry(RexServer(endpoint)).also { fresh ->
-                        entries.remove(endpoint.url)?.server?.close()
-                        entries[endpoint.url] = fresh
-                    }
-            entry.closing?.cancel()
-            entry.closing = null
-            entry.users++
-            return entry.server
-        }
-
-        @Synchronized
-        fun release(server: RexServer) {
-            val entry = entries[server.endpoint.url]?.takeIf { it.server === server } ?: return server.close()
-            entry.users--
-            if (entry.users > 0) return
-            if (server.isEnded) {
-                entries.remove(server.endpoint.url)
-                server.close()
-                return
-            }
-            entry.closing =
-                poolScope.launch {
-                    delay(LINGER_MS)
-                    closeIfStillUnused(entry)
-                }
-        }
-
-        suspend fun probeSessionCount(endpoint: RexEndpoint): Int {
-            val control = RexControlConnection(http)
-            try {
-                control.open(endpoint)
-                return control.call("server.status").optInt("session_count")
-            } finally {
-                control.close()
-            }
-        }
-
-        @Synchronized
-        private fun closeIfStillUnused(entry: Entry) {
-            if (entry.users > 0 || entries[entry.server.endpoint.url] !== entry) return
-            entries.remove(entry.server.endpoint.url)
-            entry.server.close()
-        }
     }
 }

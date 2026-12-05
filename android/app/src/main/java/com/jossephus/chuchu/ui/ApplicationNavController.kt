@@ -130,7 +130,7 @@ fun ApplicationNavController() {
                     val hostRequiresAuth = host?.requireAuthOnConnect == true
                     val mustVerify = requireAuthOnConnect || hostRequiresAuth
                     val route =
-                        if (host != null && host.opensSessionBrowser(sessionPickerStyle, PluginManager.instance)) "sessions/$id" else "terminal/$id"
+                        if (host != null && host.opensSessionBrowser(sessionPickerStyle, PluginManager.getInstance(context))) "sessions/$id" else "terminal/$id"
                     if (!mustVerify) {
                         navController.navigate(route)
                     } else {

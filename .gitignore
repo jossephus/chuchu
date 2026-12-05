@@ -24,6 +24,8 @@ android/app/key.jks
 /build
 /captures
 
+# Rust
+
 # Zig
 zig-src/.zig-cache/
 zig-src/zig-out/

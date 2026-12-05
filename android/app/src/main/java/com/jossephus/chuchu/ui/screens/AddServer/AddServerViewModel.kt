@@ -25,6 +25,7 @@ import com.jossephus.chuchu.service.ssh.HostKeyPolicy
 import com.jossephus.chuchu.service.ssh.HostKeyStore
 import com.jossephus.chuchu.service.ssh.NativeSshService
 import com.jossephus.chuchu.service.ssh.SshJumpHost
+import com.jossephus.chuchu.service.tailnet.TailnetManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -61,7 +62,7 @@ class AddServerViewModel(
 
     private val db = AppDatabase.getInstance(application)
     private val hostRepository = HostRepository(db.hostProfileDao())
-    private val plugins = PluginManager.instance
+    private val plugins = PluginManager.getInstance(application)
 
     val transportProviders: StateFlow<List<TransportProvider>> = plugins.transports.items
 
@@ -313,7 +314,10 @@ class AddServerViewModel(
                             }
                         }
                         val jumpHost = resolveJumpHost(current.jumpHostId)
-                        NativeSshService(hostKeyPolicy = policy).use { nativeSsh ->
+                        NativeSshService(
+                            hostKeyPolicy = policy,
+                            dialer = TailnetManager.getInstance(getApplication()).network,
+                        ).use { nativeSsh ->
                             check(nativeSsh.isAvailable()) {
                                 getApplication<Application>()
                                     .getString(R.string.add_server_native_ssh_unavailable)

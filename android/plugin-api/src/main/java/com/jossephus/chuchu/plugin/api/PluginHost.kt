@@ -6,4 +6,7 @@ interface PluginHost {
 
     /** Throws if another plugin already registered the same id. */
     fun registerTransport(provider: TransportProvider)
+
+    val network: HostNetwork
+        get() = HostNetwork.System
 }

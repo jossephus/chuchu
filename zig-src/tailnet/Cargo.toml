@@ -1,0 +1,20 @@
+[package]
+name = "chuchu_tailnet"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+tailscale = { git = "https://github.com/tailscale/tailscale-rs", rev = "ba4cd06dcc021b256899a4336096d4241b92804b" }
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "net", "io-util", "sync", "time"] }
+tracing = { version = "0.1", default-features = false, features = ["release_max_level_off"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

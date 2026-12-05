@@ -711,6 +711,26 @@ export fn Java_com_jossephus_chuchu_service_ssh_NativeSshBridge_nativeConnect(en
     return if (handshakeOnSocket(session, fd)) c.JNI_TRUE else c.JNI_FALSE;
 }
 
+export fn Java_com_jossephus_chuchu_service_ssh_NativeSshBridge_nativeConnectFd(env: *c.JNIEnv, thiz: c.jobject, handle: c.jlong, fd: c.jint, host: c.jstring, port: c.jint, username: c.jstring) callconv(.c) c.jboolean {
+    _ = thiz;
+    const session = sessionFromHandle(handle) orelse {
+        if (fd >= 0) closeSocket(fd);
+        return c.JNI_FALSE;
+    };
+    const target = beginConnect(session, env, host, port, username) orelse {
+        if (fd >= 0) closeSocket(fd);
+        return c.JNI_FALSE;
+    };
+    defer target.deinit();
+    if (fd < 0) {
+        setError(session, "Missing socket for {s}:{}", .{ target.host_z, target.port });
+        return c.JNI_FALSE;
+    }
+    setSocketNonBlocking(fd);
+    logInfo("Using provided socket for {s}:{} fd={}", .{ target.host_z, target.port, fd });
+    return if (handshakeOnSocket(session, fd)) c.JNI_TRUE else c.JNI_FALSE;
+}
+
 fn openJumpChannel(session: *NativeSshSession, jump: *NativeSshSession, target: ConnectTarget) ?*c.LIBSSH2_CHANNEL {
     const jump_session = jump.session orelse {
         setError(session, "Jump host is not connected", .{});
