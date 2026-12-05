@@ -117,8 +117,6 @@
     <string name="add_server_autorun">auto-run on connect</string>
     <string name="add_server_autorun_placeholder">e.g. tmux attach -t main</string>
     <string name="add_server_jump_direct">direct</string>
-    <string name="add_server_via_tailnet">built-in tailnet</string>
-    <string name="add_server_via_tailnet_detail">app joins your tailnet</string>
     <string name="add_server_jump_new">+ new jump server</string>
     <string name="add_server_jump_unavailable">saved jump host can no longer be used</string>
     <string name="port_forward_add">+ add port forward</string>
@@ -414,7 +412,7 @@
     <string name="settings_backup_hint">encrypted export/import.</string>
     <string name="settings_tailnet_header">TAILNET</string>
     <string name="settings_tailnet_title">built-in tailnet</string>
-    <string name="settings_tailnet_hint">chuchu joins your tailnet as %1$s, so servers set to connect via the built-in tailnet work without the Tailscale app or a VPN.</string>
+    <string name="settings_tailnet_hint">chuchu joins your tailnet as %1$s. Servers whose address is a machine on your tailnet, or behind one of its subnet routes, connect through it without the Tailscale app or a VPN.</string>
     <string name="settings_tailnet_sign_in">sign in</string>
     <string name="settings_tailnet_connect">connect</string>
     <string name="settings_tailnet_open_login">open login</string>

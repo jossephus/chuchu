@@ -25,7 +25,6 @@ import com.jossephus.chuchu.service.ssh.HostKeyPolicy
 import com.jossephus.chuchu.service.ssh.HostKeyStore
 import com.jossephus.chuchu.service.ssh.NativeSshService
 import com.jossephus.chuchu.service.ssh.SshJumpHost
-import com.jossephus.chuchu.service.ssh.SocketOpener
 import com.jossephus.chuchu.service.tailnet.TailnetManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -63,7 +62,7 @@ class AddServerViewModel(
 
     private val db = AppDatabase.getInstance(application)
     private val hostRepository = HostRepository(db.hostProfileDao())
-    private val plugins = PluginManager.instance
+    private val plugins = PluginManager.getInstance(application)
 
     val transportProviders: StateFlow<List<TransportProvider>> = plugins.transports.items
 
@@ -197,7 +196,6 @@ class AddServerViewModel(
                 authMethod = nextAuthMethod,
                 multiplexer = current.multiplexer.takeIf { transport.hostsMultiplexer },
                 jumpHostId = current.jumpHostId.takeIf { transport.supportsJumpHost },
-                viaTailnet = current.viaTailnet && transport.supportsJumpHost,
             )
     }
 
@@ -206,17 +204,6 @@ class AddServerViewModel(
         _form.value =
             current.copy(
                 jumpHostId = jumpHostId.takeIf { current.transport.supportsJumpHost },
-                viaTailnet = false,
-            )
-        _testState.value = ConnectionTestState()
-    }
-
-    fun selectTailnetRoute() {
-        val current = _form.value
-        _form.value =
-            current.copy(
-                jumpHostId = null,
-                viaTailnet = current.transport.supportsJumpHost,
             )
         _testState.value = ConnectionTestState()
     }
@@ -327,10 +314,9 @@ class AddServerViewModel(
                             }
                         }
                         val jumpHost = resolveJumpHost(current.jumpHostId)
-                        val tailnet = TailnetManager.getInstance(getApplication())
                         NativeSshService(
                             hostKeyPolicy = policy,
-                            tailnetSockets = SocketOpener(tailnet::openSocket),
+                            dialer = TailnetManager.getInstance(getApplication()).network,
                         ).use { nativeSsh ->
                             check(nativeSsh.isAvailable()) {
                                 getApplication<Application>()
@@ -348,7 +334,6 @@ class AddServerViewModel(
                                 privateKeyPem = current.privateKeyPem,
                                 keyPassphrase = current.keyPassphrase,
                                 jumpHost = jumpHost,
-                                viaTailnet = current.viaTailnet && jumpHost == null,
                             )
                         }
                     }
@@ -424,8 +409,6 @@ class AddServerViewModel(
                     postConnectCommand = current.postConnectCommand.trim().ifBlank { null },
                     multiplexer = current.multiplexer.takeIf { current.transport.hostsMultiplexer },
                     jumpHostId = current.jumpHostId.takeIf { current.transport.supportsJumpHost },
-                    viaTailnet =
-                        current.viaTailnet && current.transport.supportsJumpHost && current.jumpHostId == null,
                     portForwards = current.portForwards,
                 )
             val savedId = hostRepository.upsert(profile)
@@ -490,7 +473,6 @@ data class AddServerForm(
     val jumpHostId: Long? = null,
     val portForwards: List<PortForward> = emptyList(),
     val transportId: String? = null,
-    val viaTailnet: Boolean = false,
 ) {
     companion object {
         fun fromProfile(profile: HostProfile, key: SshKey?): AddServerForm =
@@ -513,7 +495,6 @@ data class AddServerForm(
                 jumpHostId = profile.jumpHostId,
                 portForwards = profile.portForwards,
                 transportId = profile.transportId,
-                viaTailnet = profile.viaTailnet,
             )
 
         fun copyOf(profile: HostProfile, key: SshKey?, name: String): AddServerForm =

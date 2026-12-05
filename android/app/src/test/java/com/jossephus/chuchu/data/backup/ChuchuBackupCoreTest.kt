@@ -193,41 +193,16 @@ class ChuchuBackupCoreTest {
     @Test
     fun payloadV3DefaultsTransportIdToNull() {
         val host = sampleHost(id = 3L, transport = Transport.SSH).copy(jumpHostId = 2L)
-        val latest = ChuchuBackupCodec.encodePayload(
+        val v4 = ChuchuBackupCodec.encodePayload(
             samplePayload().copy(hosts = listOf(BackupHostProfile.fromEntity(host))),
         )
-        writeIntAt(latest, offset = Int.SIZE_BYTES, value = 3)
-        val v3 = latest.copyOf(latest.size - BOOLEAN_FIELD_SIZE - NULL_FIELD_SIZE)
+        writeIntAt(v4, offset = Int.SIZE_BYTES, value = 3)
+        val v3 = v4.copyOf(v4.size - NULL_FIELD_SIZE)
 
         val decoded = ChuchuBackupCodec.decodePayload(v3)
 
         assertNull(decoded.hosts.single().transportId)
         assertEquals(2L, decoded.hosts.single().jumpHostId)
-    }
-
-    @Test
-    fun payloadV5PreservesViaTailnet() {
-        val host = sampleHost(id = 3L, transport = Transport.SSH).copy(viaTailnet = true)
-        val payload = samplePayload().copy(hosts = listOf(BackupHostProfile.fromEntity(host)))
-
-        val decoded = ChuchuBackupCodec.decodePayload(ChuchuBackupCodec.encodePayload(payload))
-
-        assertEquals(payload, decoded)
-        assertTrue(decoded.hosts.single().viaTailnet)
-    }
-
-    @Test
-    fun payloadV4DefaultsViaTailnetToFalse() {
-        val host = sampleHost(id = 3L, transport = Transport.SSH).copy(viaTailnet = true)
-        val latest = ChuchuBackupCodec.encodePayload(
-            samplePayload().copy(hosts = listOf(BackupHostProfile.fromEntity(host))),
-        )
-        writeIntAt(latest, offset = Int.SIZE_BYTES, value = 4)
-        val v4 = latest.copyOf(latest.size - BOOLEAN_FIELD_SIZE)
-
-        val decoded = ChuchuBackupCodec.decodePayload(v4)
-
-        assertFalse(decoded.hosts.single().viaTailnet)
     }
 
     @Test(expected = BackupFormatException::class)
@@ -264,11 +239,10 @@ class ChuchuBackupCoreTest {
 
     @Test
     fun payloadV1DefaultsMultiplexerToNull() {
-        val latest = ChuchuBackupCodec.encodePayload(samplePayload())
-        writeIntAt(latest, offset = Int.SIZE_BYTES, value = 1)
-        val v1 = latest.copyOf(
-            latest.size - BOOLEAN_FIELD_SIZE - ENCODED_NULL_LONG_SIZE -
-                encodedNullableStringSize(MultiplexerType.Tmux.id) - NULL_FIELD_SIZE,
+        val v3 = ChuchuBackupCodec.encodePayload(samplePayload())
+        writeIntAt(v3, offset = Int.SIZE_BYTES, value = 1)
+        val v1 = v3.copyOf(
+            v3.size - ENCODED_NULL_LONG_SIZE - encodedNullableStringSize(MultiplexerType.Tmux.id) - NULL_FIELD_SIZE,
         )
 
         val decoded = ChuchuBackupCodec.decodePayload(v1)
@@ -289,9 +263,9 @@ class ChuchuBackupCoreTest {
 
     @Test
     fun payloadV2DefaultsJumpHostToNull() {
-        val latest = ChuchuBackupCodec.encodePayload(samplePayload())
-        writeIntAt(latest, offset = Int.SIZE_BYTES, value = 2)
-        val v2 = latest.copyOf(latest.size - BOOLEAN_FIELD_SIZE - ENCODED_NULL_LONG_SIZE - NULL_FIELD_SIZE)
+        val v4 = ChuchuBackupCodec.encodePayload(samplePayload())
+        writeIntAt(v4, offset = Int.SIZE_BYTES, value = 2)
+        val v2 = v4.copyOf(v4.size - ENCODED_NULL_LONG_SIZE - NULL_FIELD_SIZE)
 
         val decoded = ChuchuBackupCodec.decodePayload(v2)
 
@@ -402,7 +376,6 @@ class ChuchuBackupCoreTest {
     )
 
     private val NULL_FIELD_SIZE = 1
-    private val BOOLEAN_FIELD_SIZE = 1
 
     private fun encodedNullableStringSize(value: String): Int =
         1 + Int.SIZE_BYTES + value.toByteArray(Charsets.UTF_8).size

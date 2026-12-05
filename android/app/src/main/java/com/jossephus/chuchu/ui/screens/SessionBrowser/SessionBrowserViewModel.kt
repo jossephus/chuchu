@@ -44,7 +44,7 @@ class SessionBrowserViewModel(
     private val hostId: Long,
 ) : AndroidViewModel(application) {
     private val app = application
-    private val plugins = PluginManager.instance
+    private val plugins = PluginManager.getInstance(application)
     private val sessionRepository = TerminalSessionRepository.getInstance(application)
     private val database = AppDatabase.getInstance(application)
     private val hostRepository = HostRepository(database.hostProfileDao())

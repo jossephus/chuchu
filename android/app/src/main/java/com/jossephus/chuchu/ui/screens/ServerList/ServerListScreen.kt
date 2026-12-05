@@ -443,6 +443,7 @@ private fun HostCard(
 ) {
     val colors = ChuColors.current
     val typography = ChuTypography.current
+    val plugins = PluginManager.getInstance(LocalContext.current)
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val maxSwipePx = with(density) { 132.dp.toPx() }
@@ -609,7 +610,7 @@ private fun HostCard(
                             }
                             host.transportId?.let { id ->
                                 TuiBadge(
-                                    text = (PluginManager.instance.transports[id]?.displayName ?: id).lowercase(),
+                                    text = (plugins.transports[id]?.displayName ?: id).lowercase(),
                                     color = colors.accent,
                                 )
                             }

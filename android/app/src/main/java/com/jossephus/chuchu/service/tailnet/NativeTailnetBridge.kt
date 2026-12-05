@@ -15,9 +15,15 @@ class NativeTailnetBridge {
 
     private external fun nativeAvailable(): Boolean
 
-    external fun nativeStart(keyFile: String, hostname: String, authKey: String?): Boolean
+    external fun nativeStart(stateDir: String, hostname: String, authKey: String?): Boolean
 
     external fun nativeStop()
+
+    external fun nativeSignOut(stateDir: String)
+
+    external fun nativeSignedIn(stateDir: String): Boolean
+
+    external fun nativeAwaitChange(seen: Long, timeoutMs: Long): Long
 
     external fun nativePhase(): Int
 
@@ -27,11 +33,11 @@ class NativeTailnetBridge {
 
     external fun nativeSelfAddress(): String?
 
-    external fun nativeLookup(host: String): String?
+    external fun nativeRoute(host: String): String?
 
     @Throws(IOException::class)
-    external fun nativeConnect(host: String, port: Int): Int
+    external fun nativeConnect(ip: String, port: Int): Int
 
     @Throws(IOException::class)
-    external fun nativeProxy(host: String, port: Int, clientPort: Int): Int
+    external fun nativeProxy(ip: String, port: Int, clientPort: Int): Int
 }

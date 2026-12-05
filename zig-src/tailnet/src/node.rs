@@ -2,8 +2,8 @@ use std::{
     collections::HashMap,
     net::{IpAddr, SocketAddr},
     os::fd::{FromRawFd, OwnedFd, RawFd},
-    path::PathBuf,
-    sync::{Arc, Mutex, OnceLock},
+    path::{Path, PathBuf},
+    sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock},
     time::Duration,
 };
 
@@ -11,8 +11,11 @@ use tailscale::{AuthState, Config, Device, netstack::TcpStream};
 use tokio::runtime::Runtime;
 
 const AUTH_POLL_INTERVAL: Duration = Duration::from_secs(2);
+const START_TIMEOUT: Duration = Duration::from_secs(30);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(3);
+const KEY_FILE: &str = "keys.json";
+const AUTHORIZED_FILE: &str = "authorized";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(i32)]
@@ -26,6 +29,7 @@ pub enum Phase {
 
 struct Shared {
     generation: u64,
+    version: u64,
     phase: Phase,
     auth_url: Option<String>,
     error: Option<String>,
@@ -35,12 +39,15 @@ struct Shared {
 
 static SHARED: Mutex<Shared> = Mutex::new(Shared {
     generation: 0,
+    version: 0,
     phase: Phase::Stopped,
     auth_url: None,
     error: None,
     self_ipv4: None,
     device: None,
 });
+
+static CHANGED: Condvar = Condvar::new();
 
 fn runtime() -> &'static Runtime {
     static RUNTIME: OnceLock<Runtime> = OnceLock::new();
@@ -54,8 +61,14 @@ fn runtime() -> &'static Runtime {
     })
 }
 
-fn shared() -> std::sync::MutexGuard<'static, Shared> {
+fn shared() -> MutexGuard<'static, Shared> {
     SHARED.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn changed(mut s: MutexGuard<'static, Shared>) {
+    s.version += 1;
+    drop(s);
+    CHANGED.notify_all();
 }
 
 pub struct Snapshot {
@@ -75,8 +88,20 @@ pub fn snapshot() -> Snapshot {
     }
 }
 
+pub fn wait_change(seen: u64, timeout: Duration) -> u64 {
+    let s = shared();
+    let (s, _) = CHANGED
+        .wait_timeout_while(s, timeout, |s| s.version == seen)
+        .unwrap_or_else(|e| e.into_inner());
+    s.version
+}
+
+pub fn signed_in(state_dir: &Path) -> bool {
+    state_dir.join(AUTHORIZED_FILE).exists()
+}
+
 pub struct StartOptions {
-    pub key_file: PathBuf,
+    pub state_dir: PathBuf,
     pub hostname: String,
     pub auth_key: Option<String>,
 }
@@ -92,22 +117,40 @@ pub fn start(options: StartOptions) {
         s.auth_url = None;
         s.error = None;
         s.self_ipv4 = None;
-        s.generation
+        let generation = s.generation;
+        changed(s);
+        generation
     };
     runtime().spawn(async move {
         if let Err(message) = run(generation, options).await {
-            let mut s = shared();
-            if s.generation == generation {
-                s.phase = Phase::Failed;
-                s.error = Some(message);
-                s.device = None;
-            }
+            fail(generation, message);
+        }
+    });
+    runtime().spawn(async move {
+        tokio::time::sleep(START_TIMEOUT).await;
+        let s = shared();
+        if s.generation == generation && s.phase == Phase::Starting {
+            drop(s);
+            fail(generation, "Built-in tailnet took too long to connect".to_string());
         }
     });
 }
 
+fn fail(generation: u64, message: String) {
+    let mut s = shared();
+    if s.generation != generation {
+        return;
+    }
+    s.phase = Phase::Failed;
+    s.error = Some(message);
+    s.device = None;
+    changed(s);
+}
+
 async fn run(generation: u64, options: StartOptions) -> Result<(), String> {
-    let mut config = Config::default_with_key_file(&options.key_file)
+    std::fs::create_dir_all(&options.state_dir).map_err(|e| format!("Could not create tailnet state: {e}"))?;
+    let authorized_marker = options.state_dir.join(AUTHORIZED_FILE);
+    let mut config = Config::default_with_key_file(options.state_dir.join(KEY_FILE))
         .await
         .map_err(|e| format!("Could not load tailnet keys: {e}"))?;
     config.requested_hostname = Some(options.hostname);
@@ -118,7 +161,7 @@ async fn run(generation: u64, options: StartOptions) -> Result<(), String> {
             .await
             .map_err(|e| format!("Could not start tailnet node: {e}"))?,
     );
-    if !publish_device(generation, &device) {
+    if !update(generation, |s| s.device = Some(device.clone())) {
         return Ok(());
     }
 
@@ -126,6 +169,7 @@ async fn run(generation: u64, options: StartOptions) -> Result<(), String> {
         match device.is_authorized().await {
             Ok(AuthState::Authorized) => break,
             Ok(AuthState::NotAuthorized(url)) => {
+                let _ = std::fs::remove_file(&authorized_marker);
                 if !update(generation, |s| {
                     s.phase = Phase::NeedsLogin;
                     s.auth_url = Some(url.to_string());
@@ -138,6 +182,7 @@ async fn run(generation: u64, options: StartOptions) -> Result<(), String> {
         tokio::time::sleep(AUTH_POLL_INTERVAL).await;
     }
 
+    std::fs::write(&authorized_marker, b"").map_err(|e| format!("Could not save tailnet sign-in: {e}"))?;
     let ipv4 = device.ipv4_addr().await.ok().map(|ip| ip.to_string());
     update(generation, |s| {
         s.phase = Phase::Running;
@@ -147,16 +192,13 @@ async fn run(generation: u64, options: StartOptions) -> Result<(), String> {
     Ok(())
 }
 
-fn publish_device(generation: u64, device: &Arc<Device>) -> bool {
-    update(generation, |s| s.device = Some(device.clone()))
-}
-
 fn update(generation: u64, apply: impl FnOnce(&mut Shared)) -> bool {
     let mut s = shared();
     if s.generation != generation {
         return false;
     }
     apply(&mut s);
+    changed(s);
     true
 }
 
@@ -168,7 +210,9 @@ pub fn stop() {
         s.auth_url = None;
         s.error = None;
         s.self_ipv4 = None;
-        s.device.take()
+        let device = s.device.take();
+        changed(s);
+        device
     };
     let Some(device) = device else { return };
     runtime().block_on(async move {
@@ -176,6 +220,12 @@ pub fn stop() {
             device.shutdown(Some(SHUTDOWN_TIMEOUT)).await;
         }
     });
+}
+
+pub fn sign_out(state_dir: &Path) {
+    stop();
+    let _ = std::fs::remove_dir_all(state_dir);
+    changed(shared());
 }
 
 fn running_device() -> Result<Arc<Device>, String> {
@@ -186,22 +236,34 @@ fn running_device() -> Result<Arc<Device>, String> {
     s.device.clone().ok_or_else(|| "Tailnet is not connected".to_string())
 }
 
-pub fn lookup(host: &str) -> Option<IpAddr> {
+pub fn route(host: &str) -> Option<IpAddr> {
     let device = running_device().ok()?;
     let host = host.to_string();
     runtime().block_on(async move {
-        tokio::time::timeout(CONNECT_TIMEOUT, device.peer_by_name(&host))
+        tokio::time::timeout(CONNECT_TIMEOUT, tailnet_address(&device, &host))
             .await
-            .ok()?
-            .ok()?
-            .map(|node| IpAddr::V4(node.tailnet_address.ipv4.addr()))
+            .ok()
+            .flatten()
     })
 }
 
-pub fn dial(host: &str, port: u16) -> Result<u64, String> {
+async fn tailnet_address(device: &Device, host: &str) -> Option<IpAddr> {
+    if let Ok(ip) = host.parse::<IpAddr>() {
+        let peers = device.peers_with_route(ip).await.ok()?;
+        return (!peers.is_empty()).then_some(ip);
+    }
+    let node = device.peer_by_name(host).await.ok()??;
+    Some(IpAddr::V4(node.tailnet_address.ipv4.addr()))
+}
+
+pub fn dial(ip: IpAddr, port: u16) -> Result<u64, String> {
     let device = running_device()?;
-    let host = host.to_string();
-    let stream = runtime().block_on(async move { dial_stream(&device, &host, port).await })?;
+    let stream = runtime().block_on(async move {
+        tokio::time::timeout(CONNECT_TIMEOUT, device.tcp_connect(SocketAddr::new(ip, port)))
+            .await
+            .map_err(|_| format!("Timed out reaching {ip}:{port} over the tailnet"))?
+            .map_err(|e| format!("Could not reach {ip}:{port} over the tailnet: {e}"))
+    })?;
     let mut streams = pending();
     streams.next_id += 1;
     let id = streams.next_id;
@@ -209,25 +271,19 @@ pub fn dial(host: &str, port: u16) -> Result<u64, String> {
     Ok(id)
 }
 
-pub fn attach(id: u64, fd: RawFd, tcp: bool) -> Result<(), String> {
-    let socket = unsafe { OwnedFd::from_raw_fd(fd) };
+pub fn attach(id: u64, fd: RawFd) -> Result<(), String> {
+    let socket = std::os::unix::net::UnixStream::from(unsafe { OwnedFd::from_raw_fd(fd) });
     let stream = pending()
         .by_id
         .remove(&id)
         .ok_or_else(|| "Tailnet stream is gone".to_string())?;
+    socket.set_nonblocking(true).map_err(|e| format!("Tailnet relay failed: {e}"))?;
     let _guard = runtime().enter();
-    if tcp {
-        let socket = std::net::TcpStream::from(socket);
-        socket.set_nonblocking(true).map_err(|e| format!("Tailnet relay failed: {e}"))?;
-        let _ = socket.set_nodelay(true);
-        let socket = tokio::net::TcpStream::from_std(socket).map_err(|e| format!("Tailnet relay failed: {e}"))?;
-        runtime().spawn(relay(stream, socket));
-    } else {
-        let socket = std::os::unix::net::UnixStream::from(socket);
-        socket.set_nonblocking(true).map_err(|e| format!("Tailnet relay failed: {e}"))?;
-        let socket = tokio::net::UnixStream::from_std(socket).map_err(|e| format!("Tailnet relay failed: {e}"))?;
-        runtime().spawn(relay(stream, socket));
-    }
+    let socket = tokio::net::UnixStream::from_std(socket).map_err(|e| format!("Tailnet relay failed: {e}"))?;
+    runtime().spawn(async move {
+        let (mut stream, mut socket) = (stream, socket);
+        let _ = tokio::io::copy_bidirectional(&mut stream, &mut socket).await;
+    });
     Ok(())
 }
 
@@ -235,46 +291,15 @@ pub fn release(id: u64) {
     pending().by_id.remove(&id);
 }
 
-async fn relay<S>(mut stream: TcpStream, mut socket: S)
-where
-    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
-{
-    let _ = tokio::io::copy_bidirectional(&mut stream, &mut socket).await;
-}
-
 struct Pending {
     next_id: u64,
     by_id: HashMap<u64, TcpStream>,
 }
 
-fn pending() -> std::sync::MutexGuard<'static, Pending> {
+fn pending() -> MutexGuard<'static, Pending> {
     static PENDING: OnceLock<Mutex<Pending>> = OnceLock::new();
     PENDING
         .get_or_init(|| Mutex::new(Pending { next_id: 0, by_id: HashMap::new() }))
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-}
-
-async fn dial_stream(device: &Device, host: &str, port: u16) -> Result<TcpStream, String> {
-    tokio::time::timeout(CONNECT_TIMEOUT, async {
-        let ip = resolve(device, host).await?;
-        device
-            .tcp_connect(SocketAddr::new(ip, port))
-            .await
-            .map_err(|e| format!("Could not reach {host}:{port} over the tailnet: {e}"))
-    })
-    .await
-    .map_err(|_| format!("Timed out reaching {host}:{port} over the tailnet"))?
-}
-
-async fn resolve(device: &Device, host: &str) -> Result<IpAddr, String> {
-    if let Ok(ip) = host.parse::<IpAddr>() {
-        return Ok(ip);
-    }
-    let node = device
-        .peer_by_name(host)
-        .await
-        .map_err(|e| format!("Tailnet lookup for {host} failed: {e}"))?
-        .ok_or_else(|| format!("No machine named {host} on the tailnet"))?;
-    Ok(IpAddr::V4(node.tailnet_address.ipv4.addr()))
 }

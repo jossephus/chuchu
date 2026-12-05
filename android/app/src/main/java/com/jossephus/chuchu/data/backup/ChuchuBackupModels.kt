@@ -66,7 +66,6 @@ data class BackupHostProfile(
     val multiplexer: MultiplexerType?,
     val jumpHostId: Long? = null,
     val transportId: String? = null,
-    val viaTailnet: Boolean = false,
 ) {
     fun toEntity(
         idOverride: Long = id,
@@ -86,7 +85,6 @@ data class BackupHostProfile(
         postConnectCommand = postConnectCommand,
         multiplexer = multiplexer,
         transportId = transportId,
-        viaTailnet = viaTailnet,
     )
 
     companion object {
@@ -106,7 +104,6 @@ data class BackupHostProfile(
             multiplexer = host.multiplexer,
             jumpHostId = host.jumpHostId,
             transportId = host.transportId,
-            viaTailnet = host.viaTailnet,
         )
     }
 }

@@ -26,11 +26,12 @@ data class RexTerminalSize(val columns: Int, val rows: Int, val cellWidthPx: Int
  * the server's shared [RexServer] connection.
  */
 internal class RexPane private constructor(
+    private val servers: RexServers,
     private val server: RexServer,
     private val pane: RexAttachment,
 ) : TransportConnection {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val data = RexDataConnection(RexServer.http)
+    private val data = RexDataConnection(servers.http)
     private val writes = Channel<ByteArray>(Channel.UNLIMITED)
     private val resizes = Channel<RexTerminalSize>(Channel.CONFLATED)
     private val resizeEchoes = RexResizeEchoFilter()
@@ -105,7 +106,7 @@ internal class RexPane private constructor(
         // The shared connection outlives this pane, so ownership has to be given up
         // explicitly; closing our own connection used to do it.
         release()
-        RexServer.release(server)
+        servers.release(server)
     }
 
     private fun release() {
@@ -172,14 +173,14 @@ internal class RexPane private constructor(
         private const val TAG = "RexPane"
         private const val MAX_WRITE_BYTES = 32 * 1024
 
-        suspend fun open(endpoint: RexEndpoint, request: RexOpenRequest, size: PtySize): RexPane {
-            val server = RexServer.acquire(endpoint)
+        suspend fun open(servers: RexServers, endpoint: RexEndpoint, request: RexOpenRequest, size: PtySize): RexPane {
+            val server = servers.acquire(endpoint)
             val pane =
                 try {
                     server.awaitReady()
-                    RexPane(server, server.open(request))
+                    RexPane(servers, server, server.open(request))
                 } catch (e: Exception) {
-                    RexServer.release(server)
+                    servers.release(server)
                     throw e
                 }
             try {

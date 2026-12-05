@@ -1,12 +1,13 @@
 package com.jossephus.chuchu.plugin
 
+import android.content.Context
 import android.util.Log
 import com.jossephus.chuchu.plugin.api.ChuchuPlugin
 import com.jossephus.chuchu.plugin.api.HostNetwork
 import com.jossephus.chuchu.plugin.api.MultiplexerProvider
 import com.jossephus.chuchu.plugin.api.PluginHost
 import com.jossephus.chuchu.plugin.api.TransportProvider
-import com.jossephus.chuchu.service.tailnet.TailnetHostNetwork
+import com.jossephus.chuchu.service.tailnet.TailnetManager
 
 /** A plugin whose [ChuchuPlugin.register] throws is skipped and everything it registered is rolled back. */
 class PluginManager(
@@ -41,8 +42,13 @@ class PluginManager(
     companion object {
         private const val TAG = "ChuchuPlugin"
 
-        val instance: PluginManager by lazy {
-            PluginManager(network = TailnetHostNetwork).also { it.load(BuiltinPlugins.all) }
-        }
+        @Volatile private var instance: PluginManager? = null
+
+        fun getInstance(context: Context): PluginManager =
+            instance ?: synchronized(this) {
+                instance ?: PluginManager(network = TailnetManager.getInstance(context).network)
+                    .also { it.load(BuiltinPlugins.all) }
+                    .also { instance = it }
+            }
     }
 }

@@ -114,8 +114,6 @@
     <string name="add_server_autorun">连接后自动运行</string>
     <string name="add_server_autorun_placeholder">例如 tmux attach -t main</string>
     <string name="add_server_jump_direct">直连</string>
-    <string name="add_server_via_tailnet">内置 tailnet</string>
-    <string name="add_server_via_tailnet_detail">应用自行加入 tailnet</string>
     <string name="add_server_jump_new">+ 新建跳板机</string>
     <string name="add_server_jump_unavailable">已保存的跳板机无法再使用</string>
     <string name="port_forward_add">+ 添加端口转发</string>
@@ -398,7 +396,7 @@
     <string name="settings_backup_hint">加密导出／导入。</string>
     <string name="settings_tailnet_header">TAILNET</string>
     <string name="settings_tailnet_title">内置 tailnet</string>
-    <string name="settings_tailnet_hint">chuchu 以 %1$s 加入你的 tailnet，设置为通过内置 tailnet 连接的服务器无需 Tailscale 应用或 VPN。</string>
+    <string name="settings_tailnet_hint">chuchu 以 %1$s 加入你的 tailnet。地址属于你 tailnet 中的设备或其子网路由的服务器会通过它连接，无需 Tailscale 应用或 VPN。</string>
     <string name="settings_tailnet_sign_in">登录</string>
     <string name="settings_tailnet_connect">连接</string>
     <string name="settings_tailnet_open_login">打开登录页</string>

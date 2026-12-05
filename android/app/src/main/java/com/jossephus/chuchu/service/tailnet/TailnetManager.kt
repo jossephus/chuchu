@@ -3,16 +3,12 @@ package com.jossephus.chuchu.service.tailnet
 import android.content.Context
 import android.os.Build
 import java.io.File
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
+import kotlin.concurrent.thread
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 
 enum class TailnetPhase { Stopped, Starting, NeedsLogin, Running, Failed }
 
@@ -26,123 +22,87 @@ data class TailnetState(
 )
 
 class TailnetManager private constructor(context: Context) {
-    private val appContext = context.applicationContext
     private val bridge = NativeTailnetBridge()
-    private val prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-    private val stateDir = File(appContext.filesDir, "tailnet")
-    private val keyFile = File(stateDir, "keys.json")
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var pollJob: Job? = null
-
-    private val _state =
-        MutableStateFlow(TailnetState(hostname = hostname(), signedIn = prefs.getBoolean(KEY_SIGNED_IN, false)))
+    private val stateDir = File(context.applicationContext.filesDir, "tailnet").absolutePath
+    private val hostname = deviceHostname()
+    private val _state = MutableStateFlow(read())
     val state: StateFlow<TailnetState> = _state.asStateFlow()
+    val network = TailnetNetwork(this)
+
+    init {
+        if (bridge.isLoaded()) thread(isDaemon = true, name = "chuchu-tailnet-state") { followChanges() }
+    }
 
     fun isAvailable(): Boolean = bridge.isLoaded()
 
-    @Synchronized
     fun start() {
         if (!bridge.isLoaded()) {
             _state.value = _state.value.copy(phase = TailnetPhase.Failed, error = "Tailnet library unavailable")
             return
         }
-        stateDir.mkdirs()
-        bridge.nativeStart(keyFile.absolutePath, hostname(), null)
-        startPolling()
+        bridge.nativeStart(stateDir, hostname, null)
+        _state.value = read()
     }
 
-    @Synchronized
     fun stop() {
-        pollJob?.cancel()
-        pollJob = null
         if (bridge.isLoaded()) bridge.nativeStop()
-        refresh()
     }
 
-    @Synchronized
     fun signOut() {
-        stop()
-        keyFile.delete()
-        prefs.edit().putBoolean(KEY_SIGNED_IN, false).apply()
-        _state.value = TailnetState(hostname = hostname())
+        if (bridge.isLoaded()) bridge.nativeSignOut(stateDir)
     }
 
-    fun openSocket(host: String, port: Int): Int {
-        check(bridge.isLoaded()) { "Built-in tailnet is unavailable on this device" }
-        awaitRunning()
-        return bridge.nativeConnect(host, port)
+    internal fun route(host: String): String? {
+        if (!ensureRunning()) return null
+        return bridge.nativeRoute(host)
     }
 
-    fun isRunning(): Boolean = bridge.isLoaded() && bridge.nativePhase() == TailnetPhase.Running.ordinal
+    internal fun connect(ip: String, port: Int): Int = bridge.nativeConnect(ip, port)
 
-    fun lookupAddress(host: String): String? = if (isRunning()) bridge.nativeLookup(host) else null
+    internal fun proxy(ip: String, port: Int, clientPort: Int): Int = bridge.nativeProxy(ip, port, clientPort)
 
-    fun openProxy(address: String, port: Int, clientPort: Int): Int = bridge.nativeProxy(address, port, clientPort)
-
-    fun awaitRunning() {
-        if (refresh().phase != TailnetPhase.Running) start()
-        val deadline = System.currentTimeMillis() + START_TIMEOUT_MS
-        while (System.currentTimeMillis() < deadline) {
-            val current = refresh()
-            when (current.phase) {
-                TailnetPhase.Running -> return
-                TailnetPhase.NeedsLogin ->
-                    throw IllegalStateException("Sign in to the built-in tailnet in Settings first")
-                TailnetPhase.Failed ->
-                    throw IllegalStateException(current.error ?: "Built-in tailnet failed to start")
-                TailnetPhase.Stopped, TailnetPhase.Starting -> Thread.sleep(POLL_INTERVAL_MS)
-            }
-        }
-        throw IllegalStateException("Built-in tailnet took too long to connect")
+    private fun ensureRunning(): Boolean {
+        val current = _state.value
+        if (current.phase == TailnetPhase.Running) return true
+        if (!current.signedIn) return false
+        start()
+        val settled = runBlocking { state.first { it.phase != TailnetPhase.Starting } }
+        return settled.phase == TailnetPhase.Running
     }
 
-    private fun startPolling() {
-        if (pollJob?.isActive == true) return
-        pollJob = scope.launch {
-            while (isActive) {
-                val current = refresh()
-                if (current.phase == TailnetPhase.Stopped || current.phase == TailnetPhase.Failed) break
-                delay(POLL_INTERVAL_MS)
-            }
+    private fun followChanges() {
+        var seen = 0L
+        while (true) {
+            seen = bridge.nativeAwaitChange(seen, WAKE_INTERVAL_MS)
+            _state.value = read()
         }
     }
 
-    private fun refresh(): TailnetState {
-        val phase = TailnetPhase.entries.getOrElse(bridge.nativePhase()) { TailnetPhase.Failed }
-        if (phase == TailnetPhase.Running && !prefs.getBoolean(KEY_SIGNED_IN, false)) {
-            prefs.edit().putBoolean(KEY_SIGNED_IN, true).apply()
-        }
-        val next =
-            TailnetState(
-                phase = phase,
-                authUrl = bridge.nativeAuthUrl(),
-                error = bridge.nativeError(),
-                address = bridge.nativeSelfAddress(),
-                hostname = hostname(),
-                signedIn = prefs.getBoolean(KEY_SIGNED_IN, false),
-            )
-        _state.value = next
-        return next
-    }
-
-    private fun hostname(): String {
-        val model = Build.MODEL.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
-        return if (model.isEmpty()) "chuchu" else "chuchu-$model"
+    private fun read(): TailnetState {
+        if (!bridge.isLoaded()) return TailnetState(hostname = hostname)
+        return TailnetState(
+            phase = TailnetPhase.entries.getOrElse(bridge.nativePhase()) { TailnetPhase.Failed },
+            authUrl = bridge.nativeAuthUrl(),
+            error = bridge.nativeError(),
+            address = bridge.nativeSelfAddress(),
+            hostname = hostname,
+            signedIn = bridge.nativeSignedIn(stateDir),
+        )
     }
 
     companion object {
-        private const val PREFS = "chuchu_tailnet"
-        private const val KEY_SIGNED_IN = "signed_in"
-        private const val POLL_INTERVAL_MS = 500L
-        private const val START_TIMEOUT_MS = 30_000L
+        private const val WAKE_INTERVAL_MS = 60_000L
 
         @Volatile private var instance: TailnetManager? = null
-
-        fun existing(): TailnetManager? = instance
 
         fun getInstance(context: Context): TailnetManager =
             instance ?: synchronized(this) {
                 instance ?: TailnetManager(context).also { instance = it }
             }
+
+        private fun deviceHostname(): String {
+            val model = Build.MODEL.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
+            return if (model.isEmpty()) "chuchu" else "chuchu-$model"
+        }
     }
 }

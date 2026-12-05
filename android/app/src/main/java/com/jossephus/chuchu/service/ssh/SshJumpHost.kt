@@ -13,7 +13,6 @@ data class SshJumpHost(
     val publicKeyOpenSsh: String = "",
     val privateKeyPem: String = "",
     val keyPassphrase: String = "",
-    val viaTailnet: Boolean = false,
 ) {
     companion object {
         fun fromHostProfile(profile: HostProfile, key: SshKey?): SshJumpHost = SshJumpHost(
@@ -25,7 +24,6 @@ data class SshJumpHost(
             publicKeyOpenSsh = key?.publicKeyOpenSsh.orEmpty(),
             privateKeyPem = key?.privateKeyPem.orEmpty(),
             keyPassphrase = profile.keyPassphrase,
-            viaTailnet = profile.viaTailnet,
         )
     }
 }

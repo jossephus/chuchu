@@ -7,15 +7,18 @@ const LOG_TAG = "ChuchuTailnet";
 const text_capacity = 1024;
 const proxy_accept_timeout_ms = 10_000;
 
-extern fn tailnet_rs_start(key_file: [*:0]const u8, hostname: [*:0]const u8, auth_key: ?[*:0]const u8) bool;
+extern fn tailnet_rs_start(state_dir: [*:0]const u8, hostname: [*:0]const u8, auth_key: ?[*:0]const u8) bool;
 extern fn tailnet_rs_stop() void;
+extern fn tailnet_rs_sign_out(state_dir: [*:0]const u8) void;
+extern fn tailnet_rs_signed_in(state_dir: [*:0]const u8) bool;
+extern fn tailnet_rs_wait_change(seen: u64, timeout_ms: u64) u64;
 extern fn tailnet_rs_phase() c_int;
 extern fn tailnet_rs_auth_url(buf: [*]u8, cap: usize) usize;
 extern fn tailnet_rs_error(buf: [*]u8, cap: usize) usize;
 extern fn tailnet_rs_self_address(buf: [*]u8, cap: usize) usize;
-extern fn tailnet_rs_lookup(host: [*:0]const u8, buf: [*]u8, cap: usize) usize;
-extern fn tailnet_rs_dial(host: [*:0]const u8, port: u16, err: [*]u8, err_cap: usize, err_len: *usize) u64;
-extern fn tailnet_rs_attach(id: u64, fd: c_int, tcp: bool, err: [*]u8, err_cap: usize, err_len: *usize) bool;
+extern fn tailnet_rs_route(host: [*:0]const u8, buf: [*]u8, cap: usize) usize;
+extern fn tailnet_rs_dial(ip: [*:0]const u8, port: u16, err: [*]u8, err_cap: usize, err_len: *usize) u64;
+extern fn tailnet_rs_attach(id: u64, fd: c_int, err: [*]u8, err_cap: usize, err_len: *usize) bool;
 extern fn tailnet_rs_release(id: u64) void;
 
 const Text = struct {
@@ -44,16 +47,16 @@ export fn Java_com_jossephus_chuchu_service_tailnet_NativeTailnetBridge_nativeAv
     return c.JNI_TRUE;
 }
 
-export fn Java_com_jossephus_chuchu_service_tailnet_NativeTailnetBridge_nativeStart(env: *c.JNIEnv, thiz: c.jobject, key_file: c.jstring, hostname: c.jstring, auth_key: c.jstring) callconv(.c) c.jboolean {
+export fn Java_com_jossephus_chuchu_service_tailnet_NativeTailnetBridge_nativeStart(env: *c.JNIEnv, thiz: c.jobject, state_dir: c.jstring, hostname: c.jstring, auth_key: c.jstring) callconv(.c) c.jboolean {
     _ = thiz;
-    const key_file_z = dupJavaString(env, key_file) orelse return c.JNI_FALSE;
-    defer allocator.free(key_file_z);
+    const state_dir_z = dupJavaString(env, state_dir) orelse return c.JNI_FALSE;
+    defer allocator.free(state_dir_z);
     const hostname_z = dupJavaString(env, hostname) orelse return c.JNI_FALSE;
     defer allocator.free(hostname_z);
     const auth_key_z = dupJavaString(env, auth_key);
     defer if (auth_key_z) |key| allocator.free(key);
     log(4, "starting tailnet node", .{});
-    const started = tailnet_rs_start(key_file_z.ptr, hostname_z.ptr, if (auth_key_z) |key| key.ptr else null);
+    const started = tailnet_rs_start(state_dir_z.ptr, hostname_z.ptr, if (auth_key_z) |key| key.ptr else null);
     return if (started) c.JNI_TRUE else c.JNI_FALSE;
 }
 
@@ -61,6 +64,27 @@ export fn Java_com_jossephus_chuchu_service_tailnet_NativeTailnetBridge_nativeSt
     _ = env;
     _ = thiz;
     tailnet_rs_stop();
+}
+
+export fn Java_com_jossephus_chuchu_service_tailnet_NativeTailnetBridge_nativeSignOut(env: *c.JNIEnv, thiz: c.jobject, state_dir: c.jstring) callconv(.c) void {
+    _ = thiz;
+    const state_dir_z = dupJavaString(env, state_dir) orelse return;
+    defer allocator.free(state_dir_z);
+    tailnet_rs_sign_out(state_dir_z.ptr);
+}
+
+export fn Java_com_jossephus_chuchu_service_tailnet_NativeTailnetBridge_nativeSignedIn(env: *c.JNIEnv, thiz: c.jobject, state_dir: c.jstring) callconv(.c) c.jboolean {
+    _ = thiz;
+    const state_dir_z = dupJavaString(env, state_dir) orelse return c.JNI_FALSE;
+    defer allocator.free(state_dir_z);
+    return if (tailnet_rs_signed_in(state_dir_z.ptr)) c.JNI_TRUE else c.JNI_FALSE;
+}
+
+export fn Java_com_jossephus_chuchu_service_tailnet_NativeTailnetBridge_nativeAwaitChange(env: *c.JNIEnv, thiz: c.jobject, seen: c.jlong, timeout_ms: c.jlong) callconv(.c) c.jlong {
+    _ = env;
+    _ = thiz;
+    const version = tailnet_rs_wait_change(@bitCast(seen), @intCast(@max(timeout_ms, 0)));
+    return @bitCast(version);
 }
 
 export fn Java_com_jossephus_chuchu_service_tailnet_NativeTailnetBridge_nativePhase(env: *c.JNIEnv, thiz: c.jobject) callconv(.c) c.jint {
@@ -90,12 +114,12 @@ export fn Java_com_jossephus_chuchu_service_tailnet_NativeTailnetBridge_nativeSe
     return newJavaString(env, text.slice());
 }
 
-export fn Java_com_jossephus_chuchu_service_tailnet_NativeTailnetBridge_nativeLookup(env: *c.JNIEnv, thiz: c.jobject, host: c.jstring) callconv(.c) c.jstring {
+export fn Java_com_jossephus_chuchu_service_tailnet_NativeTailnetBridge_nativeRoute(env: *c.JNIEnv, thiz: c.jobject, host: c.jstring) callconv(.c) c.jstring {
     _ = thiz;
     const host_z = dupJavaString(env, host) orelse return null;
     defer allocator.free(host_z);
     var text: Text = .{};
-    text.len = tailnet_rs_lookup(host_z.ptr, &text.bytes, text.bytes.len);
+    text.len = tailnet_rs_route(host_z.ptr, &text.bytes, text.bytes.len);
     return newJavaString(env, text.slice());
 }
 
@@ -124,12 +148,12 @@ fn dial(env: *c.JNIEnv, host: c.jstring, port: c.jint, err: *Text) ?u64 {
         err.set("Invalid tailnet port {}", .{port});
         return null;
     };
-    const host_z = dupJavaString(env, host) orelse {
-        err.set("Invalid tailnet host", .{});
+    const ip_z = dupJavaString(env, host) orelse {
+        err.set("Invalid tailnet address", .{});
         return null;
     };
-    defer allocator.free(host_z);
-    const id = tailnet_rs_dial(host_z.ptr, target_port, &err.bytes, err.bytes.len, &err.len);
+    defer allocator.free(ip_z);
+    const id = tailnet_rs_dial(ip_z.ptr, target_port, &err.bytes, err.bytes.len, &err.len);
     return if (id == 0) null else id;
 }
 
@@ -141,7 +165,7 @@ fn connectOverSocketPair(env: *c.JNIEnv, host: c.jstring, port: c.jint, err: *Te
         err.set("Tailnet relay socketpair failed errno={}", .{c.__errno().*});
         return null;
     }
-    if (!tailnet_rs_attach(id, fds[1], false, &err.bytes, err.bytes.len, &err.len)) {
+    if (!tailnet_rs_attach(id, fds[1], &err.bytes, err.bytes.len, &err.len)) {
         _ = c.close(fds[0]);
         return null;
     }
@@ -203,8 +227,10 @@ fn acceptClient(proxy: Proxy) void {
         log(6, "Tailnet proxy timed out waiting for its client", .{});
         return;
     };
+    const nodelay: c_int = 1;
+    _ = c.setsockopt(client, c.IPPROTO_TCP, c.TCP_NODELAY, &nodelay, @sizeOf(c_int));
     var err: Text = .{};
-    if (!tailnet_rs_attach(proxy.stream_id, client, true, &err.bytes, err.bytes.len, &err.len)) {
+    if (!tailnet_rs_attach(proxy.stream_id, client, &err.bytes, err.bytes.len, &err.len)) {
         log(6, "{s}", .{err.slice()});
     }
 }

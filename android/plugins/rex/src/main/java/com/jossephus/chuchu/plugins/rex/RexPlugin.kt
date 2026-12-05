@@ -26,12 +26,11 @@ import kotlinx.coroutines.flow.stateIn
 
 class RexPlugin : ChuchuPlugin {
     override fun register(host: PluginHost) {
-        RexServer.network = host.network
-        host.registerTransport(RexTransportProvider())
+        host.registerTransport(RexTransportProvider(RexServers(host.network)))
     }
 }
 
-class RexTransportProvider : TransportProvider {
+class RexTransportProvider internal constructor(private val servers: RexServers) : TransportProvider {
     override val id: String = "rex"
 
     override val displayName: String = "Rex"
@@ -57,19 +56,19 @@ class RexTransportProvider : TransportProvider {
         )
 
     override val hostBrowser: HostBrowserFactory =
-        HostBrowserFactory { address -> RexHostBrowser(endpointFor(address)) }
+        HostBrowserFactory { address -> RexHostBrowser(servers, endpointFor(address)) }
 
     override fun normalizeAddress(raw: String): String? = RexEndpoint.parse(raw)?.url
 
     override fun addressFromPairingCode(code: String): String? = RexEndpoint.fromPairingCode(code)?.url
 
     override suspend fun test(address: String): String {
-        val count = RexServer.probeSessionCount(endpointFor(address))
+        val count = servers.probeSessionCount(endpointFor(address))
         return "Connected · $count ${if (count == 1) "session" else "sessions"}"
     }
 
     override suspend fun connect(request: TransportConnectRequest): TransportConnection =
-        RexPane.open(endpointFor(request.address), RexTargets.decode(request.target), request.size)
+        RexPane.open(servers, endpointFor(request.address), RexTargets.decode(request.target), request.size)
 
     override fun duplicateTarget(target: String?): String? {
         val sessionId =
@@ -86,8 +85,8 @@ class RexTransportProvider : TransportProvider {
 }
 
 /** A view of the server's shared session list; every browser on one server reads the same hub. */
-private class RexHostBrowser(endpoint: RexEndpoint) : HostBrowser {
-    private val server = RexServer.acquire(endpoint)
+private class RexHostBrowser(private val servers: RexServers, endpoint: RexEndpoint) : HostBrowser {
+    private val server = servers.acquire(endpoint)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     // Server events keep the list current.
@@ -102,7 +101,7 @@ private class RexHostBrowser(endpoint: RexEndpoint) : HostBrowser {
 
     override fun close() {
         scope.cancel()
-        RexServer.release(server)
+        servers.release(server)
     }
 
     private fun toBrowserState(state: RexBrowserState): HostBrowserState =
