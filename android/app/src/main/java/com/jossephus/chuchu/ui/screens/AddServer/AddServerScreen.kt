@@ -44,12 +44,14 @@ import com.jossephus.chuchu.model.canServeAsJumpHostFor
 import com.jossephus.chuchu.model.Transport
 import com.jossephus.chuchu.plugin.api.MultiplexerProvider
 import com.jossephus.chuchu.plugin.api.TransportProvider
+import com.jossephus.chuchu.service.tailnet.looksLikeTailnetHost
 import com.jossephus.chuchu.ui.components.ChuButton
 import com.jossephus.chuchu.ui.components.ChuButtonVariant
 import com.jossephus.chuchu.ui.components.ChuSegmentedControl
 import com.jossephus.chuchu.ui.components.ChuSwitch
 import com.jossephus.chuchu.ui.components.ChuText
 import com.jossephus.chuchu.ui.components.ChuTextField
+import com.jossephus.chuchu.ui.screens.Settings.TailnetSignInPrompt
 import com.jossephus.chuchu.ui.theme.ChuColors
 import com.jossephus.chuchu.ui.theme.ChuTypography
 
@@ -223,6 +225,7 @@ fun AddServerScreen(
                 onScan = { showPairingScanner = true },
             )
         }
+        TailnetSignInPrompt(enabled = form.transport == Transport.TailscaleSSH || looksLikeTailnetHost(form.host))
 
         SectionDivider()
 

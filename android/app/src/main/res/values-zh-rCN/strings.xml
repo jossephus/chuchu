@@ -406,6 +406,7 @@
     <string name="settings_tailnet_status_needs_login">请在浏览器中完成登录</string>
     <string name="settings_tailnet_status_connected">已连接 · %1$s</string>
     <string name="settings_tailnet_status_failed">无法连接</string>
+    <string name="add_server_tailnet_not_signed_in">未连接到你的 tailnet</string>
     <string name="settings_theme_header">主题</string>
     <string name="settings_theme_dark">深色</string>
     <string name="settings_theme_light">浅色</string>

@@ -422,6 +422,7 @@
     <string name="settings_tailnet_status_needs_login">finish signing in in your browser</string>
     <string name="settings_tailnet_status_connected">connected · %1$s</string>
     <string name="settings_tailnet_status_failed">could not connect</string>
+    <string name="add_server_tailnet_not_signed_in">not on your tailnet</string>
     <string name="settings_theme_header">THEME</string>
     <string name="settings_theme_dark">dark</string>
     <string name="settings_theme_light">light</string>

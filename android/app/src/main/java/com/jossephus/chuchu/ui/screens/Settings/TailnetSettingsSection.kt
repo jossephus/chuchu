@@ -25,6 +25,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.jossephus.chuchu.R
+import com.jossephus.chuchu.service.ssh.TailscaleStatusChecker
 import com.jossephus.chuchu.service.tailnet.TailnetManager
 import com.jossephus.chuchu.service.tailnet.TailnetPhase
 import com.jossephus.chuchu.service.tailnet.TailnetState
@@ -64,6 +65,63 @@ fun TailnetSettingsSection() {
         onStop = { scope.launch(Dispatchers.IO) { manager.stop() } },
         onSignOut = { scope.launch(Dispatchers.IO) { manager.signOut() } },
     )
+}
+
+/**
+ * Inline sign-in for forms whose host is on a tailnet. Shown only while the built-in tailnet is
+ * signed out (a signed-in node starts on demand when the host is dialled) and the Tailscale app's
+ * VPN isn't already routing tailnet traffic. Once shown it stays, so the user sees the sign-in
+ * finish.
+ */
+@Composable
+fun TailnetSignInPrompt(enabled: Boolean) {
+    val context = LocalContext.current
+    val manager = remember { TailnetManager.getInstance(context) }
+    val state by manager.state.collectAsStateWithLifecycle()
+    val vpnActive = remember { TailscaleStatusChecker(context).isActive() }
+    val scope = rememberCoroutineScope()
+    var shown by remember { mutableStateOf(false) }
+    var requested by remember { mutableStateOf(false) }
+    var openedUrl by remember { mutableStateOf<String?>(null) }
+
+    if (enabled && !shown && !state.signedIn && !vpnActive && manager.isAvailable()) shown = true
+    if (!shown) return
+
+    // Open the login page only for a sign-in started here, not for one Settings is driving.
+    LaunchedEffect(requested, state.authUrl) {
+        val url = state.authUrl
+        if (requested && url != null && url != openedUrl) {
+            openedUrl = url
+            openUrl(context, url)
+        }
+    }
+
+    val typography = ChuTypography.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val text =
+            if (state.phase == TailnetPhase.Stopped && !state.signedIn) {
+                stringResource(R.string.add_server_tailnet_not_signed_in)
+            } else {
+                statusText(state)
+            }
+        ChuText(text, style = typography.label, color = statusColor(state), modifier = Modifier.weight(1f))
+        when (state.phase) {
+            TailnetPhase.Stopped, TailnetPhase.Failed ->
+                if (!state.signedIn) {
+                    TailnetButton(R.string.settings_tailnet_sign_in) {
+                        requested = true
+                        scope.launch(Dispatchers.IO) { manager.start() }
+                    }
+                }
+            TailnetPhase.NeedsLogin ->
+                TailnetButton(R.string.settings_tailnet_open_login) { state.authUrl?.let { openUrl(context, it) } }
+            TailnetPhase.Starting, TailnetPhase.Running -> Unit
+        }
+    }
 }
 
 @Composable
