@@ -25,7 +25,6 @@ android/app/key.jks
 /captures
 
 # Rust
-tailnet-src/target/
 
 # Zig
 zig-src/.zig-cache/

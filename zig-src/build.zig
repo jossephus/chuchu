@@ -241,17 +241,19 @@ fn linkTailnetArchive(
     ndk_home: []const u8,
 ) void {
     const rust_triple = rustTriple(target);
+    const target_dir = std.Build.LazyPath.cache_root.path(b, "cargo");
     const zig_cc = b.fmt("{s} cc -target {s}", .{ b.graph.zig_exe, zigCcTarget(b, target) });
 
     const cargo = b.addSystemCommand(&.{
         "sh",
         "-c",
-        "libc=\"$1\"; shift; export ZIG_LIBC=\"$(cd \"$(dirname \"$libc\")\" && pwd)/$(basename \"$libc\")\"; exec \"$@\"",
+        "libc=\"$1\"; target=\"$2\"; crate=\"$3\"; shift 3; export ZIG_LIBC=\"$(cd \"$(dirname \"$libc\")\" && pwd)/$(basename \"$libc\")\"; mkdir -p \"$target\"; export CARGO_TARGET_DIR=\"$(cd \"$target\" && pwd)\"; cd \"$crate\"; exec \"$@\"",
         "sh",
     });
     cargo.addFileArg(libc_file);
+    cargo.addDirectoryArg(target_dir);
+    cargo.addDirectoryArg(b.path("tailnet"));
     cargo.addArgs(&.{ "cargo", "build", "--release", "--locked", "--target", rust_triple });
-    cargo.setCwd(b.path("../tailnet-src"));
     cargo.has_side_effects = true;
     cargo.setEnvironmentVariable("CRATE_CC_NO_DEFAULTS", "1");
     cargo.setEnvironmentVariable(cargoEnvName(b, "CC_", rust_triple), zig_cc);
@@ -262,7 +264,7 @@ fn linkTailnetArchive(
     );
 
     lib.step.dependOn(&cargo.step);
-    lib.root_module.addObjectFile(b.path(b.fmt("../tailnet-src/target/{s}/release/libchuchu_tailnet.a", .{rust_triple})));
+    lib.root_module.addObjectFile(target_dir.path(b, b.fmt("{s}/release/libchuchu_tailnet.a", .{rust_triple})));
     lib.root_module.addObjectFile(.{ .cwd_relative = ndkUnwindArchive(b, ndk_home, target) });
     lib.root_module.linkSystemLibrary("dl", .{});
     lib.root_module.linkSystemLibrary("m", .{});
