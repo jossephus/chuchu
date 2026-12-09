@@ -247,7 +247,8 @@ fn linkTailnetArchive(
     const cargo = b.addSystemCommand(&.{ "cargo", "build", "--release", "--locked", "--target", rust_triple });
     cargo.setCwd(b.path("tailnet"));
     cargo.addPrefixedDirectoryArg("--target-dir=", target_dir);
-    cargo.addDecoratedDirectoryArg("--config=env.ZIG_LIBC={ value = \"", libc_file, "\", relative = true }");
+    cargo.addDecoratedDirectoryArg("--config=env.ZIG_LIBC.value=\"", libc_file, "\"");
+    cargo.addArgs(&.{ "--config=env.ZIG_LIBC.relative=true", "--config=env.ZIG_LIBC.force=true" });
     cargo.has_side_effects = true;
     cargo.setEnvironmentVariable("CRATE_CC_NO_DEFAULTS", "1");
     cargo.setEnvironmentVariable(cargoEnvName(b, "CC_", rust_triple), zig_cc);
