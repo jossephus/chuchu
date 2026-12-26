@@ -486,6 +486,12 @@
     <string name="settings_accessory_preview">preview</string>
     <string name="settings_no_accessory_keys_selected">no accessory keys selected.</string>
     <string name="settings_accessory_drag_hint">long-press a key in preview, then drag to place it where you want.</string>
+    <string name="settings_accessory_custom_character">custom character</string>
+    <string name="settings_accessory_custom_character_placeholder">e.g. ` or ?</string>
+    <string name="settings_accessory_custom_character_hint">enter one character to add a key that sends it without Enter.</string>
+    <string name="settings_accessory_custom_character_error">enter exactly one visible character, with no spaces or control characters.</string>
+    <string name="settings_accessory_custom_character_duplicate">this character is already selected.</string>
+    <string name="settings_accessory_custom_character_add">add character</string>
     <string name="settings_accessory_group_desc">group · %1$d keys</string>
     <string name="settings_accessory_group">group</string>
     <string name="settings_accessory_key">key</string>

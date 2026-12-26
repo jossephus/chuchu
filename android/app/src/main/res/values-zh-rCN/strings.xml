@@ -467,6 +467,12 @@
     <string name="settings_accessory_preview">预览</string>
     <string name="settings_no_accessory_keys_selected">未选择任何辅助键。</string>
     <string name="settings_accessory_drag_hint">长按预览里的按键，然后拖到想要的位置。</string>
+    <string name="settings_accessory_custom_character">自定义字符</string>
+    <string name="settings_accessory_custom_character_placeholder">例如 ` 或 ?</string>
+    <string name="settings_accessory_custom_character_hint">输入单个字符，添加只发送该字符、不附加回车的按键。</string>
+    <string name="settings_accessory_custom_character_error">请输入一个可见字符，不能包含空白或控制字符。</string>
+    <string name="settings_accessory_custom_character_duplicate">已选择此字符。</string>
+    <string name="settings_accessory_custom_character_add">添加字符</string>
     <string name="settings_accessory_group_desc">分组 · %1$d 个键</string>
     <string name="settings_accessory_group">分组</string>
     <string name="settings_accessory_key">按键</string>

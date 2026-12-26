@@ -254,20 +254,49 @@ object TerminalAccessoryLayoutStore {
 
     fun compositeGroups(): List<AccessoryKeyGroup> = compositeGroups
 
+    /** Creates a printable single-code-point key, reusing an existing catalog key when possible. */
+    fun customCharacterItem(text: String): AccessoryKeyItem? {
+        if (text.isEmpty()) return null
+        val codePoint = text.codePointAt(0)
+        if (Character.charCount(codePoint) != text.length ||
+            codePoint in 0xD800..0xDFFF ||
+            Character.isWhitespace(codePoint) ||
+            Character.isSpaceChar(codePoint) ||
+            Character.isISOControl(codePoint) ||
+            Character.getType(codePoint) == Character.FORMAT.toInt()
+        ) return null
+
+        return catalogItems.firstOrNull { (it.action as? AccessoryAction.SendText)?.text == text }
+            ?: AccessoryKeyItem("char_${codePoint.toString(16)}", text, AccessoryAction.SendText(text))
+    }
+
+    private fun customItemById(id: String): AccessoryKeyItem? {
+        if (!id.startsWith("char_")) return null
+        val hex = id.substring(5)
+        val codePoint = hex.toIntOrNull(16) ?: return null
+        if (!Character.isValidCodePoint(codePoint) || codePoint.toString(16) != hex) return null
+        val item = customCharacterItem(String(Character.toChars(codePoint))) ?: return null
+        return item.takeIf { it.id == id }
+    }
+
     fun allCatalogEntries(): List<ResolvedAccessoryEntry> =
         compositeGroups.map { ResolvedAccessoryEntry.Group(it) } +
             catalogItems.map { ResolvedAccessoryEntry.Single(it) }
 
-    fun resolveSelectedLayout(ids: List<String>): List<ResolvedAccessoryEntry> =
-        normalizeIds(ids).mapNotNull { id ->
+    fun resolveSelectedLayout(ids: List<String>): List<ResolvedAccessoryEntry> {
+        val seen = HashSet<String>()
+        return ids.mapNotNull { id ->
+            if (!seen.add(id)) return@mapNotNull null
             catalogById[id]?.let { ResolvedAccessoryEntry.Single(it) }
                 ?: compositeGroupById[id]?.let { ResolvedAccessoryEntry.Group(it) }
+                ?: customItemById(id)?.let { ResolvedAccessoryEntry.Single(it) }
         }
+    }
 
     fun normalizeIds(ids: List<String>): List<String> {
         val seen = LinkedHashSet<String>()
         ids.forEach { id ->
-            if (catalogById.containsKey(id) || compositeGroupById.containsKey(id)) {
+            if (catalogById.containsKey(id) || compositeGroupById.containsKey(id) || customItemById(id) != null) {
                 seen += id
             }
         }

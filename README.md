@@ -35,6 +35,18 @@ Chuchu is a native Android SSH client powered by libghostty, a terminal-first Co
 - encrypted local import/export backups for SSH keys and server profiles
 - beautiful and working terminal renderer with fully working resize, scrollback, focus, modifier keys, mouse actions 
 
+### Custom accessory characters
+
+Open **Settings → terminal → accessory keys → customize**, enter a character in
+**custom character**, choose **add character**, then **save**. For example, add a
+backtick (`` ` ``) for a custom tmux prefix, or `?` for help shortcuts.
+
+Each custom key sends one Unicode code point without appending Enter. Whitespace,
+control characters, and multi-code-point sequences are not accepted; use the
+existing Space and Enter keys when needed. Custom keys can be toggled in the
+chooser and reordered by long-pressing and dragging their preview. Changes are
+saved only when you choose **save**.
+
 ## Status
 
 Chuchu is in active development. I am daily driving it and improving any issues i found in the way. Join the journey and report any bugs you find. And I welcome any contributions.
