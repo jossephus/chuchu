@@ -55,6 +55,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -897,8 +898,20 @@ internal fun AccessoryLayoutEditorSheet(
     val density = LocalDensity.current
     val reorderStepPx = with(density) { 40.dp.toPx() }
     val allEntries = remember { TerminalAccessoryLayoutStore.allCatalogEntries() }
-    var draftSelectedIds by remember(selectedIds) {
+    var draftSelectedIds by remember(selectedIds, visible) {
         mutableStateOf(TerminalAccessoryLayoutStore.normalizeIds(selectedIds))
+    }
+    var customEntryIds by remember(selectedIds, visible) {
+        mutableStateOf(
+            TerminalAccessoryLayoutStore.normalizeIds(selectedIds)
+                .filter { id -> allEntries.none { it.id == id } },
+        )
+    }
+    var customCharacter by remember(selectedIds, visible) { mutableStateOf("") }
+    val customItem = TerminalAccessoryLayoutStore.customCharacterItem(customCharacter)
+    val customAlreadySelected = customItem != null && customItem.id in draftSelectedIds
+    val chooserEntries = remember(allEntries, customEntryIds) {
+        allEntries + TerminalAccessoryLayoutStore.resolveSelectedLayout(customEntryIds)
     }
     var previewDraggingId by remember { mutableStateOf<String?>(null) }
     var previewDragRemainderPx by remember { mutableFloatStateOf(0f) }
@@ -1090,7 +1103,55 @@ internal fun AccessoryLayoutEditorSheet(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    allEntries.forEach { item ->
+                    ChuTextField(
+                        value = customCharacter,
+                        onValueChange = { customCharacter = it },
+                        label = stringResource(R.string.settings_accessory_custom_character),
+                        placeholder = stringResource(R.string.settings_accessory_custom_character_placeholder),
+                        singleLine = true,
+                        autoFocus = false,
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.None,
+                            autoCorrectEnabled = false,
+                            keyboardType = KeyboardType.Text,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    ChuText(
+                        stringResource(
+                            when {
+                                customCharacter.isNotEmpty() && customItem == null ->
+                                    R.string.settings_accessory_custom_character_error
+                                customAlreadySelected ->
+                                    R.string.settings_accessory_custom_character_duplicate
+                                else -> R.string.settings_accessory_custom_character_hint
+                            },
+                        ),
+                        style = typography.bodySmall,
+                        color = colors.textMuted,
+                    )
+                    ChuButton(
+                        onClick = {
+                            customItem?.let { item ->
+                                if (item.id !in draftSelectedIds) {
+                                    draftSelectedIds = draftSelectedIds + item.id
+                                    if (allEntries.none { it.id == item.id } && item.id !in customEntryIds) {
+                                        customEntryIds = customEntryIds + item.id
+                                    }
+                                    customCharacter = ""
+                                }
+                            }
+                        },
+                        enabled = customItem != null && !customAlreadySelected,
+                        bracketed = true,
+                    ) {
+                        ChuText(
+                            stringResource(R.string.settings_accessory_custom_character_add),
+                            style = typography.label,
+                            color = colors.onAccent,
+                        )
+                    }
+                    chooserEntries.forEach { item ->
                         val selected = item.id in draftSelectedIds
                         AccessoryChooserRow(
                             entry = item,

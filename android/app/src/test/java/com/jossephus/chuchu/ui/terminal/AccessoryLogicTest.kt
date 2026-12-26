@@ -292,6 +292,70 @@ class AccessoryLogicTest {
         assertTrue(entries.isEmpty())
     }
 
+    @Test
+    fun `custom characters survive comma separated storage with order and deduplication`() {
+        val characters = listOf("`", ",", "?", "é", "\uD83D\uDE80")
+        val items = characters.map { requireNotNull(TerminalAccessoryLayoutStore.customCharacterItem(it)) }
+        assertEquals(listOf("char_60", "char_2c", "char_3f", "char_e9", "char_1f680"), items.map { it.id })
+        val selected = listOf("digits", items[1].id, "slash") + items.map { it.id } + "unknown"
+        val restored = selected.joinToString(",").split(",")
+        val expectedIds = listOf("digits", "char_2c", "slash", "char_60", "char_3f", "char_e9", "char_1f680")
+        assertEquals(expectedIds, TerminalAccessoryLayoutStore.normalizeIds(restored))
+        val entries = TerminalAccessoryLayoutStore.resolveSelectedLayout(restored)
+        assertEquals(expectedIds, entries.map { it.id })
+        for (item in items) {
+            val restoredItem = (entries.first { it.id == item.id } as ResolvedAccessoryEntry.Single).item
+            assertEquals(item, restoredItem)
+            assertEquals(item.label, TerminalAccessoryDispatcher.dispatch(restoredItem.action, ModifierState()).text)
+        }
+    }
+
+    @Test
+    fun `custom backtick dispatch sends exactly one byte without Enter`() {
+        val item = requireNotNull(TerminalAccessoryLayoutStore.customCharacterItem("`"))
+        val restored = TerminalAccessoryLayoutStore.resolveSelectedLayout(listOf(item.id)).single()
+            as ResolvedAccessoryEntry.Single
+        val result = TerminalAccessoryDispatcher.dispatch(restored.item.action, ModifierState())
+        assertEquals("`", result.text)
+        assertEquals(listOf(0x60.toByte()), result.text!!.toByteArray(Charsets.UTF_8).toList())
+        assertNull(result.specialKey)
+        assertFalse(result.shouldPaste)
+    }
+
+    @Test
+    fun `custom character creation reuses existing text keys`() {
+        for ((text, id) in listOf("/" to "slash", "-" to "minus")) {
+            val item = TerminalAccessoryLayoutStore.customCharacterItem(text)
+            assertTrue(item === TerminalAccessoryLayoutStore.catalog().first { it.id == id })
+        }
+    }
+
+    @Test
+    fun `custom characters reject whitespace controls formatting and multiple code points`() {
+        val invalid = listOf(
+            "", "ab", "e\u0301", "\uD83D\uDE80x", " ", "\t", "\n", "\r",
+            "\u00A0", "\u2007", "\u202F", "\u2028", "\u0000", "\u001B", "\u007F", "\u0085",
+            "\u200B", "\u200D", "\u202E", "\uD834\uDD73", "\uD800", "\uDC00", "\uD800x",
+        )
+        for (text in invalid) {
+            assertNull("Must reject ${text.toCharArray().map { it.code }}", TerminalAccessoryLayoutStore.customCharacterItem(text))
+        }
+    }
+
+    @Test
+    fun `custom ids reject malformed noncanonical and invalid character encodings`() {
+        val invalid = listOf(
+            "char_", "char_060", "char_2C", "char_1F680", "char_+60", "char_-1",
+            "char_0x60", "char_60 ", "char_xyz", "char_110000", "char_ffffffffffffffff",
+            "char_d800", "char_dfff", "char_20", "char_a0", "char_0", "char_7f",
+            "char_200d", "char_e0001", "char_2f", "char_2d",
+        )
+        for (id in invalid) {
+            assertTrue("Must not normalize $id", TerminalAccessoryLayoutStore.normalizeIds(listOf(id)).isEmpty())
+            assertTrue("Must not resolve $id", TerminalAccessoryLayoutStore.resolveSelectedLayout(listOf(id)).isEmpty())
+        }
+    }
+
     // ── Composite groups ──────────────────────────────────────────────────
 
     @Test
